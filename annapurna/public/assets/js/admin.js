@@ -355,6 +355,7 @@ Terima kasih atas kesabarannya.`;
       <div class="sp"></div>
       <div class="gsearch" id="gs"><i class="fa-solid fa-magnifying-glass"></i><input id="gsIn" placeholder="Cari booking, customer, no. HP, barang…" autocomplete="off" aria-label="Pencarian cepat"><kbd>/</kbd><div class="gs-res" id="gsRes" role="listbox"></div></div>
       <button class="btn btn-light btn-sm scan-btn" id="scanBtn" title="Scan QR nota customer"><i class="fa-solid fa-qrcode"></i><span> Scan QR</span></button>
+      <button class="icon-btn snd-btn" id="sndBtn" type="button"></button>
       <span class="date"><i class="fa-regular fa-calendar"></i> ${D.HARI[new Date().getDay()]}, ${D.fmtDate(D.today(), true)}</span>
       <div class="dropdown">
         <button class="icon-btn" data-dd aria-label="Notifikasi"><i class="fa-regular fa-bell"></i>${unread ? `<span class="dot">${unread > 99 ? "99+" : unread}</span>` : ''}</button>
@@ -371,6 +372,7 @@ Terima kasih atas kesabarannya.`;
         </div></div>`;
     subTabs(active);
     $('#scanBtn').addEventListener('click', scanQR);
+    $('#sndBtn').addEventListener('click', toggleSound); sndBtnState();
     bindSearch();
     $('#menuBtn').addEventListener('click', () => { side.classList.add('open'); $('#sideBg').classList.add('open'); });
     $('#sideBg').addEventListener('click', () => { side.classList.remove('open'); $('#sideBg').classList.remove('open'); });
@@ -853,6 +855,74 @@ Terima kasih atas kesabarannya.`;
     return ordersSync;
   }
 
+  /* ---------- Suara pesanan baru ----------
+     Bunyi bel (dibuat Web Audio, tanpa file) lalu suara ucapan bahasa Indonesia, misalnya "Pesanan sewa baru dari Budi".
+     Keluar lewat speaker komputer toko. Hanya untuk pesanan online (bukan transaksi kasir rekan sendiri).
+     Nyala/mati per perangkat (localStorage), tombol speaker di topbar. Browser baru mengizinkan suara setelah halaman
+     disentuh/diklik sekali; sebelum itu tombol speaker diberi tanda kuning. */
+  const SND_KEY = 'ann-order-sound';
+  const sndOn = () => { try { return localStorage.getItem(SND_KEY) !== '0'; } catch (e) { return true; } };
+  let actx = null;
+  function audioCtx() {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    if (!actx) { try { actx = new C(); } catch (e) { return null; } }
+    if (actx.state === 'suspended') actx.resume().then(sndBtnState, () => {});
+    return actx;
+  }
+  const sndReady = () => !!(actx && actx.state === 'running');
+  function sndBtnState() {
+    const b = document.getElementById('sndBtn'); if (!b) return;
+    const on = sndOn(), wait = on && !sndReady();
+    b.innerHTML = `<i class="fa-solid ${on ? 'fa-volume-high' : 'fa-volume-xmark'}"></i>${wait ? '<span class="dot snd-wait">!</span>' : ''}`;
+    b.title = !on ? 'Suara pesanan baru: mati. Klik untuk menyalakan.'
+      : wait ? 'Suara pesanan baru belum bisa bunyi. Klik di mana saja pada halaman ini sekali.' : 'Suara pesanan baru: nyala. Klik untuk mematikan.';
+    b.setAttribute('aria-label', b.title);
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { if (sndOn() && !sndReady()) { audioCtx(); setTimeout(sndBtnState, 300); } }, { capture: true, passive: true }));
+  function chime() {
+    const c = audioCtx(); if (!c || c.state !== 'running') return false;
+    const t0 = c.currentTime + 0.05;
+    const master = c.createGain(); master.gain.value = 0.9; master.connect(c.destination);
+    /* "ting-ting-tong" dua kali: cukup keras dan khas supaya terdengar di toko yang ramai */
+    [0, 1.1].forEach((rep) => [[1318.5, 0], [1568, 0.16], [1046.5, 0.34]].forEach(([f, d]) => {
+      const at = t0 + rep + d;
+      [[f, 'sine', 0.42], [f * 2, 'triangle', 0.08]].forEach(([hz, type, vol]) => {
+        const o = c.createOscillator(), g = c.createGain();
+        o.type = type; o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
+        o.connect(g); g.connect(master); o.start(at); o.stop(at + 0.95);
+      });
+    }));
+    return true;
+  }
+  let idVoice = null;
+  function pickVoice() { try { const v = speechSynthesis.getVoices(); idVoice = v.find((x) => /^id([-_]|$)/i.test(x.lang)) || null; } catch (e) { idVoice = null; } }
+  if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.addEventListener && speechSynthesis.addEventListener('voiceschanged', pickVoice); }
+  /* Diucapkan hanya bila browser punya suara bahasa Indonesia; tanpa itu cukup bunyi bel (bukan logat Inggris) */
+  function speak(text) {
+    if (!('speechSynthesis' in window) || !idVoice) return false;
+    try { const u = new SpeechSynthesisUtterance(text); u.lang = idVoice.lang || 'id-ID'; try { u.voice = idVoice; } catch (e) { /* lang id-ID sudah cukup */ } u.rate = 0.95; u.volume = 1; speechSynthesis.cancel(); speechSynthesis.speak(u); return true; } catch (e) { return false; }
+  }
+  function orderAlert(items) {
+    if (!sndOn() || !items.length) return { bell: false, voice: false };
+    const bell = chime();
+    const f = items[0], name = ((f.customer && f.customer.name) || 'customer').trim();
+    const text = items.length > 1 ? `Ada ${items.length} pesanan baru masuk. Silakan cek panel admin.`
+      : `Pesanan ${f._kind === 'sale' ? 'beli' : 'sewa'} baru dari ${name}. Silakan cek pembayarannya.`;
+    let voice = false;
+    if (idVoice) { voice = true; setTimeout(() => speak(text), bell ? 2300 : 0); }
+    if (!bell && !voice) sndBtnState();
+    return { bell, voice };
+  }
+  function toggleSound() {
+    const next = !sndOn();
+    try { localStorage.setItem(SND_KEY, next ? '1' : '0'); } catch (e) { /* abaikan */ }
+    if (next) { audioCtx(); setTimeout(() => { chime(); setTimeout(() => speak('Suara pesanan baru aktif.'), 2300); sndBtnState(); }, 120); toast('Suara pesanan baru dinyalakan. Pastikan speaker menyala dan volume cukup keras.'); }
+    else { try { speechSynthesis.cancel(); } catch (e) { /* abaikan */ } toast('Suara pesanan baru dimatikan di perangkat ini.'); }
+    sndBtnState();
+  }
+
   /* ---------- Pesanan baru tanpa refresh ----------
      Tiap 20 detik (60 detik bila tab tidak dilihat) panel memanggil GET api/admin/denyut: satu jawaban kecil berisi
      tanda perubahan data pesanan. Daftar pesanan lengkap baru diambil bila tanda itu berubah, lalu halaman digambar
@@ -874,7 +944,8 @@ Terima kasih atas kesabarannya.`;
       await syncOrders(true);
       pulseSig = sig;
       refreshShell();
-      const fresh = [...DB.staffBookings().filter((x) => !before.b.has(x.id)), ...DB.staffSales().filter((x) => !before.s.has(x.id))];
+      const fresh = [...DB.staffBookings().filter((x) => !before.b.has(x.id)), ...DB.staffSales().filter((x) => !before.s.has(x.id)).map((x) => Object.assign({}, x, { _kind: 'sale' }))];
+      orderAlert(fresh.filter((x) => x.channel !== 'offline'));
       if (fresh.length) {
         const f = fresh[0];
         toast(`Pesanan baru masuk: ${NO(f)} · ${(f.customer && f.customer.name) || 'customer'}${fresh.length > 1 ? ` (+${fresh.length - 1} lainnya)` : ''}`);
@@ -2220,5 +2291,5 @@ ${pay}
     e.preventDefault(); e.stopPropagation();
     UI.waCompose({ title: 'Kirim pesan WhatsApp', text: t, phone: u.pathname.replace(/\D/g, ''), waLabel: 'Buka WhatsApp' });
   }, true);
-  window.Admin = { dpLate, svcServer, ldFromServer, ldSaveServer, syncBookings, syncSales, syncOrders, settleModal, contactDue, contactBooking, ldContact, ldLink, rentVars, saleShipCell, salePayCell, saleShip, ldPickup, ldWaText, ldNotaText, ldNotify, svcSchedule, svcTag, svcLine, svcSection, svcEdit, svcPay, svcNotaSent, laundryModal, ldStruk, ldWa, ldPay, ldAdvance, ldItems, cleanupModal, me, isOwner, A, O, scanQR, openRef, init, relTime, presence, remindWa, remindCustomer, fineLines, groupMates, reminderText, remindedToday, refreshShell, pendingRequests, BK, bookingActions, runBooking, bookingModal, saleActions, runSale, saleModal, saleTag, saleLine, salePay, contactSale, saleVars, ledger, sisa, itemsText, custLink };
+  window.Admin = { dpLate, orderAlert, svcServer, ldFromServer, ldSaveServer, syncBookings, syncSales, syncOrders, settleModal, contactDue, contactBooking, ldContact, ldLink, rentVars, saleShipCell, salePayCell, saleShip, ldPickup, ldWaText, ldNotaText, ldNotify, svcSchedule, svcTag, svcLine, svcSection, svcEdit, svcPay, svcNotaSent, laundryModal, ldStruk, ldWa, ldPay, ldAdvance, ldItems, cleanupModal, me, isOwner, A, O, scanQR, openRef, init, relTime, presence, remindWa, remindCustomer, fineLines, groupMates, reminderText, remindedToday, refreshShell, pendingRequests, BK, bookingActions, runBooking, bookingModal, saleActions, runSale, saleModal, saleTag, saleLine, salePay, contactSale, saleVars, ledger, sisa, itemsText, custLink };
 })();

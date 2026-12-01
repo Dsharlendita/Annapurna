@@ -1476,15 +1476,23 @@
       <div class="c s">${esc((kind === 'rent' ? RC.footerRent : RC.footerSale) || '')}<br><b>Terima kasih!</b><br>IG ${esc(st.instagram || '@annapurnaadv')}</div>
       <script nonce="${cspNonce()}">window.onload = () => { /* Tinggi kertas = panjang isi struk (bukan A4) */ const h = Math.ceil(document.body.scrollHeight * 25.4 / 96) + 4; const s = document.createElement('style'); s.textContent = '@page { size: ${mm}mm ' + h + 'mm; margin: 0; }'; document.head.appendChild(s); setTimeout(() => { window.print(); setTimeout(() => window.close(), 300); }, 120); };<\/script></body></html>`;
   }
+  /* Printer langsung (Bluetooth/kabel, lihat printer.js) dipakai bila dipilih di perangkat ini; selain itu dialog cetak browser */
+  const directPrinter = () => (window.Printer && window.Printer.direct() ? window.Printer : null);
   function printStruk(x, kind, mm) {
+    const PR = directPrinter();
+    if (PR) { mm = +mm || +Object.assign({ paper: 58 }, DB.settings().receipt || {}).paper || 58; PR.print(PR.rentSaleDoc(x, kind, mm), () => printStrukHtml(x, kind, mm)); return; }
+    printStrukHtml(x, kind, mm);
+  }
+  function printStrukHtml(x, kind, mm) {
     const w = window.open('', '_blank', 'width=420,height=640');
     if (!w) { toast('Izinkan pop-up di browser untuk mencetak struk.', 'err'); return; }
     w.document.open(); w.document.write(strukHtml(x, kind, mm)); w.document.close();
   }
-  function ldStruk(o, mm) {
+  function ldStruk(o, mm, viaBrowser) {
     const { Laundry } = window.Ann;
-    const st = DB.settings(); const RC = Object.assign({ paper: 58 }, st.receipt || {}); mm = mm || RC.paper;
-    const W = mm === 58 ? 32 : 42; /* lebar karakter monospace */
+    const st = DB.settings(); const RC = Object.assign({ paper: 58 }, st.receipt || {}); mm = +mm || +RC.paper || 58;
+    const PR = viaBrowser ? null : directPrinter();
+    const W = PR ? PR.cols(mm) : mm === 58 ? 32 : 42; /* lebar karakter monospace (printer langsung: 32 / 48 huruf) */
     const pad2 = (a, b) => { a = String(a); b = String(b); const sp = Math.max(1, W - a.length - b.length); return a + ' '.repeat(sp) + b; };
     const line = (c) => (c || '-').repeat(W);
     const num = (n) => Math.round(+n || 0).toLocaleString('id-ID');
@@ -1513,6 +1521,7 @@
     else P.push(pad2('Dibayar', '0'));
     if (!lunas) P.push(pad2('SISA BAYAR', 'Rp ' + num(total - paid)));
     const terms = Laundry.terms();
+    if (PR) { PR.print(PR.laundryDoc({ T, P, terms, total: 'Rp ' + num(total), stamp: lunas ? 'LUNAS' : paid ? 'BELUM LUNAS' : 'BAYAR SAAT AMBIL', notes: o.notes || '', address: st.address || '', phone: st.phone || '', instagram: st.instagram || '', pickLabel: o.pickedAt ? D.fmtDate(o.pickedAt) : 'Tgl ambil' }, mm), () => ldStruk(o, mm, true)); return; }
     const w = window.open('', '_blank', 'width=420,height=700'); if (!w) { toast('Izinkan pop-up di browser untuk mencetak struk.', 'err'); return; }
     w.document.open(); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(o.no)}</title><style>
       @page { size: ${mm}mm 260mm; margin: 0; } * { box-sizing: border-box; } html, body { margin: 0; padding: 0; background: #fff; }

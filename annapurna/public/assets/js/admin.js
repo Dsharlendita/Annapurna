@@ -356,6 +356,7 @@ Terima kasih atas kesabarannya.`;
       <div class="gsearch" id="gs"><i class="fa-solid fa-magnifying-glass"></i><input id="gsIn" placeholder="Cari booking, customer, no. HP, barang…" autocomplete="off" aria-label="Pencarian cepat"><kbd>/</kbd><div class="gs-res" id="gsRes" role="listbox"></div></div>
       <button class="btn btn-light btn-sm scan-btn" id="scanBtn" title="Scan QR nota customer"><i class="fa-solid fa-qrcode"></i><span> Scan QR</span></button>
       <button class="icon-btn snd-btn" id="sndBtn" type="button"></button>
+      ${window.Printer ? '<button class="icon-btn prn-btn" id="prnBtn" type="button"></button>' : ''}
       <span class="date"><i class="fa-regular fa-calendar"></i> ${D.HARI[new Date().getDay()]}, ${D.fmtDate(D.today(), true)}</span>
       <div class="dropdown">
         <button class="icon-btn" data-dd aria-label="Notifikasi"><i class="fa-regular fa-bell"></i>${unread ? `<span class="dot">${unread > 99 ? "99+" : unread}</span>` : ''}</button>
@@ -373,6 +374,7 @@ Terima kasih atas kesabarannya.`;
     subTabs(active);
     $('#scanBtn').addEventListener('click', scanQR);
     $('#sndBtn').addEventListener('click', toggleSound); sndBtnState();
+    if ($('#prnBtn')) { $('#prnBtn').addEventListener('click', () => window.Printer.setup()); window.Printer.stateBtn(); }
     bindSearch();
     $('#menuBtn').addEventListener('click', () => { side.classList.add('open'); $('#sideBg').classList.add('open'); });
     $('#sideBg').addEventListener('click', () => { side.classList.remove('open'); $('#sideBg').classList.remove('open'); });

@@ -46,8 +46,8 @@ class SecurityHeaders
             'X-Frame-Options' => 'SAMEORIGIN',
             'X-Content-Type-Options' => 'nosniff',
             'Referrer-Policy' => 'strict-origin-when-cross-origin',
-            // Kamera dipakai admin untuk memindai QR nota
-            'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()',
+            // Kamera dipakai admin untuk memindai QR nota; Bluetooth/serial/USB untuk printer struk thermal (printer.js)
+            'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(self), bluetooth=(self), serial=(self)',
         ];
         if ($request->isSecure()) {
             $headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';

@@ -1,8 +1,10 @@
 /* Printer struk thermal (ESC/POS) — cetak langsung ke printer kasir tanpa dialog cetak browser.
    Cara sambung (dipilih per perangkat, disimpan di localStorage 'ann-printer'):
    - bt      : Bluetooth langsung (Web Bluetooth / BLE). Chrome/Edge di Android, Windows, Mac. Mis. printer "RPP02N".
-   - serial  : Port COM (Web Serial). Laptop Windows: kabel USB yang muncul sebagai COM, atau Bluetooth yang sudah
-               dipasangkan di Pengaturan Windows (muncul sebagai "Standard Serial over Bluetooth link").
+   - serial  : Port COM (Web Serial), label "Bluetooth / kabel USB (laptop)", pilihan bawaan di laptop. Bluetooth yang sudah
+               dipasangkan di Pengaturan Windows (muncul sebagai "Standard Serial over Bluetooth link"), atau kabel USB.
+               Port yang dipilih diingat ('ann-printer'.port), jadi cetak berikutnya tanpa memilih lagi.
+   Cetak pertama di panel admin pada perangkat yang belum diatur langsung membuka jendela penyambungan (firstTime).
    - usb     : Kabel USB langsung (WebUSB). Untuk HP Android dengan kabel OTG; di Windows biasanya ditolak driver.
    - rawbt   : Aplikasi RawBT di Android (Bluetooth klasik), cadangan bila Bluetooth langsung tidak menemukan printer.
    - browser : Dialog cetak browser (cara lama). Perlu driver printer terpasang, mis. "POS-58" di Windows.
@@ -11,15 +13,17 @@
   const KEY = 'ann-printer';
   const enc = new TextEncoder();
   const isAndroid = /Android/i.test(navigator.userAgent || '');
+  const isWindows = /Windows/i.test(navigator.userAgent || '');
+  const SPP = '00001101-0000-1000-8000-00805f9b34fb'; /* Bluetooth klasik "Serial Port" (dipakai RPP02N dkk.) */
   const cfg = () => { try { return Object.assign({ mode: 'browser' }, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return { mode: 'browser' }; } };
   const save = (patch) => { const c = Object.assign(cfg(), patch); try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { /* abaikan */ } return c; };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   const MODES = {
-    bt: { label: 'Bluetooth langsung', icon: 'fa-brands fa-bluetooth-b', ok: () => !!(navigator.bluetooth && window.isSecureContext),
-      desc: 'Untuk printer Bluetooth seperti RPP02N. Pakai Chrome atau Edge di HP Android / laptop.' },
-    serial: { label: 'Kabel USB / port COM (laptop)', icon: 'fa-solid fa-plug', ok: () => !!(navigator.serial && window.isSecureContext),
-      desc: 'Laptop Windows dengan Chrome/Edge: printer lewat kabel USB, atau Bluetooth yang sudah dipasangkan di Pengaturan Windows.' },
+    bt: { label: 'Bluetooth langsung (HP Android)', icon: 'fa-brands fa-bluetooth-b', ok: () => !!(navigator.bluetooth && window.isSecureContext),
+      desc: 'HP Android dengan Chrome: pilih printer (mis. RPP02N) di daftar. Tidak perlu dipasangkan dulu.' },
+    serial: { label: 'Bluetooth / kabel USB (laptop)', icon: 'fa-solid fa-laptop', ok: () => !!(navigator.serial && window.isSecureContext),
+      desc: 'Laptop dengan Chrome/Edge. Printer Bluetooth (mis. RPP02N) dipasangkan sekali di Pengaturan Bluetooth Windows, kabel tidak perlu. Setelah itu struk langsung tercetak.' },
     usb: { label: 'Kabel USB langsung (HP Android)', icon: 'fa-brands fa-usb', ok: () => !!(navigator.usb && window.isSecureContext),
       desc: 'HP Android dengan kabel OTG ke printer. Di laptop Windows biasanya tidak bisa (dipegang driver Windows).' },
     rawbt: { label: 'Aplikasi RawBT (Android)', icon: 'fa-solid fa-mobile-screen', ok: () => isAndroid,
@@ -29,6 +33,12 @@
   };
   const mode = () => { const m = cfg().mode; return MODES[m] && MODES[m].ok() ? m : 'browser'; };
   const direct = () => mode() !== 'browser';
+  /* Urutan pilihan & pilihan bawaan: laptop → Bluetooth/kabel (port COM), HP Android → Bluetooth langsung */
+  const ORDER = isAndroid ? ['bt', 'rawbt', 'usb', 'serial', 'browser'] : ['serial', 'bt', 'usb', 'rawbt', 'browser'];
+  const recommended = () => ORDER.find((k) => MODES[k].ok()) || 'browser';
+  const saved = () => { try { return !!localStorage.getItem(KEY); } catch (e) { return true; } };
+  /* Panel admin di perangkat yang belum pernah diatur: cetak pertama langsung membuka penyambungan printer */
+  const firstTime = () => !saved() && !!document.getElementById('prnBtn') && recommended() !== 'browser';
   const cols = (mm) => (+mm === 80 ? 48 : 32);
 
   /* ---------- Penyusun ESC/POS ---------- */
@@ -164,25 +174,44 @@
   }
 
   /* ---------- Port COM (Web Serial) ---------- */
+  /* Port yang sekali dipilih diingat browser (getPorts) dan ditandai di 'ann-printer'.port, jadi cetak berikutnya tanpa memilih lagi */
+  const portKey = (p) => { const i = (p.getInfo && p.getInfo()) || {}; return i.bluetoothServiceClassId ? 'bt:' + i.bluetoothServiceClassId : i.usbVendorId ? `usb:${i.usbVendorId}:${i.usbProductId}` : 'com'; };
+  const portName = (p) => { const k = portKey(p); return k.startsWith('bt:') ? 'Printer Bluetooth' : k.startsWith('usb:') ? 'Printer kabel USB' : 'Printer Bluetooth / COM'; };
+  let serialCur = null;
   async function serialPort(pick) {
-    if (!pick) { const ports = await navigator.serial.getPorts(); if (ports.length) return ports[ports.length - 1]; }
-    return navigator.serial.requestPort({ allowedBluetoothServiceClassIds: ['00001101-0000-1000-8000-00805f9b34fb'] });
+    if (!pick && serialCur) return serialCur;
+    if (!pick) {
+      const ports = await navigator.serial.getPorts(); const want = cfg().port;
+      const p = ports.filter((x) => portKey(x) === want).pop() || ports[ports.length - 1];
+      if (p) return (serialCur = p);
+    }
+    const p = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] });
+    serialCur = p; save({ port: portKey(p), name: portName(p) });
+    return p;
+  }
+  async function serialOpen(port) {
+    if (port.writable) return;
+    const o = { baudRate: +cfg().baud || 9600 };
+    /* Bluetooth: printer yang baru bangun kadang menolak sambungan pertama, jadi dicoba sekali lagi */
+    try { await port.open(o); } catch (e) { if (e && e.name === 'InvalidStateError') return; await sleep(1200); await port.open(o); }
   }
   async function serialWrite(data, pick) {
     const port = await serialPort(pick);
-    if (!port.writable) await port.open({ baudRate: +cfg().baud || 9600 });
+    await serialOpen(port);
     const w = port.writable.getWriter();
     try { for (let i = 0; i < data.length; i += 512) await w.write(data.slice(i, i + 512)); await sleep(150); }
     finally { w.releaseLock(); try { await port.close(); } catch (e) { /* abaikan */ } }
-    const info = port.getInfo ? port.getInfo() : {};
-    save({ name: info.bluetoothServiceClassId ? 'Printer Bluetooth (COM)' : 'Printer kabel (COM)' });
   }
 
   /* ---------- Kabel USB langsung (WebUSB) ---------- */
-  async function usbWrite(data, pick) {
+  async function usbDevice(pick) {
     let dev = null;
     if (!pick) dev = (await navigator.usb.getDevices())[0] || null;
-    if (!dev) dev = await navigator.usb.requestDevice({ filters: [{ classCode: 7 }] }).catch(() => navigator.usb.requestDevice({ filters: [] }));
+    if (!dev) { dev = await navigator.usb.requestDevice({ filters: [{ classCode: 7 }] }).catch(() => navigator.usb.requestDevice({ filters: [] })); save({ name: dev.productName || 'Printer USB' }); }
+    return dev;
+  }
+  async function usbWrite(data, pick) {
+    const dev = await usbDevice(pick);
     if (!dev.opened) await dev.open();
     if (!dev.configuration) await dev.selectConfiguration(1);
     let itf = null, ep = null;
@@ -195,7 +224,6 @@
     catch (e) { throw new Error('Printer sedang dipakai driver komputer. Di laptop Windows pilih cara "Kabel USB / port COM" atau "Dialog cetak browser".'); }
     try { for (let i = 0; i < data.length; i += 4096) await dev.transferOut(ep.endpointNumber, data.slice(i, i + 4096)); }
     finally { try { await dev.releaseInterface(itf.interfaceNumber); } catch (e) { /* abaikan */ } }
-    save({ name: dev.productName || 'Printer USB' });
   }
 
   /* ---------- RawBT (Android) ---------- */
@@ -212,10 +240,18 @@
     if (m === 'rawbt') return rawbtWrite(data);
     throw new Error('browser');
   }
+  /* Hanya memilih & menyambungkan printer (tanpa tes cetak); dipakai saat cetak pertama agar yang keluar langsung struknya */
+  async function connect(m, all) {
+    if (m === 'bt') { bt.dev = null; bt.ch = null; await btConnect(true, all); }
+    else if (m === 'serial') { const p = await serialPort(true); await serialOpen(p); try { await p.close(); } catch (e) { /* abaikan */ } }
+    else if (m === 'usb') await usbDevice(true);
+  }
   const errText = (e) => {
     const n = (e && e.name) || '';
     if (n === 'NotFoundError') return 'Tidak ada printer yang dipilih.';
     if (n === 'SecurityError') return 'Browser menolak akses printer. Pastikan memakai Chrome/Edge dan klik tombol cetak langsung.';
+    if (n === 'NetworkError' && mode() === 'serial') return 'Port printer tidak bisa dibuka. Pastikan printer menyala, dekat laptop, dan tidak sedang tersambung ke HP. Bila ada dua port RPP02N, klik Atur printer lalu pilih port yang lain.';
+    if (n === 'InvalidStateError') return 'Printer sedang dipakai tab atau aplikasi lain. Tutup tab Annapurna yang lain lalu coba lagi.';
     if (n === 'NetworkError') return 'Printer tidak bisa disambungkan. Pastikan printer menyala, dekat, dan tidak sedang tersambung ke HP lain.';
     return (e && e.message) || 'Gagal mengirim ke printer.';
   };
@@ -237,34 +273,51 @@
   }
 
   /* ---------- Jendela pengaturan printer (tombol printer di topbar admin) ---------- */
-  function setup() {
-    const { modal, toast, esc } = window.UI; const c = cfg(); const cur = mode();
+  /* opts.after (cetak pertama di perangkat ini): tombol jadi "Sambungkan & cetak struk"; setelah tersambung, struk yang diminta langsung dicetak */
+  function setup(opts = {}) {
+    const { modal, toast, esc } = window.UI; const c = cfg(); const cur = mode(); const after = opts.after;
+    const pre = saved() ? cur : recommended();
     const mm = +(Object.assign({ paper: 58 }, window.Ann.DB.settings().receipt || {}).paper) || 58;
-    const avail = Object.keys(MODES).filter((k) => MODES[k].ok());
-    const m = modal({ title: '<i class="fa-solid fa-print"></i> Printer struk di perangkat ini', size: 'md', body: `
-      <p class="muted" style="margin:0 0 12px;font-size:13.5px">Pilihan ini hanya berlaku di HP/laptop ini. Ukuran kertas: <b>${mm} mm</b> (diatur Owner di Konfigurasi → Nota &amp; Struk).</p>
-      <div class="pk-opts prn-opts">${avail.map((k) => `<label class="pk-opt"><input type="radio" name="prnMode" value="${k}" ${k === cur ? 'checked' : ''}><span><i class="${MODES[k].icon}"></i><b>${MODES[k].label}</b><small>${MODES[k].desc}</small></span></label>`).join('')}</div>
-      ${!navigator.bluetooth ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0"><i class="fa-solid fa-circle-info"></i> Browser ini tidak mendukung Bluetooth langsung (mis. iPhone/Safari/Firefox). Pakai Chrome atau Edge.</p>' : ''}
-      <div class="notice" style="margin-top:12px" id="prnNow"><i class="fa-solid fa-circle-info"></i><div>${cur === 'browser' ? 'Sekarang: dialog cetak browser.' : `Sekarang: <b>${esc(MODES[cur].label)}</b>${c.name ? ' · ' + esc(c.name) : ''}`}</div></div>
-      <details style="margin-top:10px" id="prnHelp"><summary>Cara menyambungkan printer RPP02N</summary><ol style="font-size:13px;margin:8px 0 0;padding-left:18px;line-height:1.6">
-        <li>Nyalakan printer, pastikan kertas terpasang.</li>
-        <li><b>HP Android:</b> pilih <i>Bluetooth langsung</i> → <i>Sambungkan &amp; tes cetak</i> → pilih <b>RPP02N</b> di daftar. Bila RPP02N tidak muncul, klik <i>Tampilkan semua perangkat</i>, atau pakai <i>Aplikasi RawBT</i>.</li>
-        <li><b>Laptop dengan kabel USB:</b> colok kabel, pilih <i>Kabel USB / port COM</i> → pilih port printer. Bila tidak ada port yang muncul, pasang driver printer lalu pakai <i>Dialog cetak browser</i>.</li>
-        <li><b>Laptop dengan Bluetooth:</b> pasangkan RPP02N dulu di Pengaturan Windows → Bluetooth, lalu pilih <i>Bluetooth langsung</i> atau <i>Kabel USB / port COM</i> (port Bluetooth).</li>
-        <li>Printer hanya bisa tersambung ke satu perangkat. Putuskan dari HP lain dulu bila gagal.</li></ol></details>`,
-      foot: `<button type="button" class="btn btn-light" id="prnAll" hidden><i class="fa-brands fa-bluetooth-b"></i> Tampilkan semua perangkat</button><button type="button" class="btn btn-primary" id="prnTest"><i class="fa-solid fa-print"></i> Sambungkan &amp; tes cetak</button>` });
+    const avail = ORDER.filter((k) => MODES[k].ok());
+    const goLabel = after ? 'Sambungkan &amp; cetak struk' : 'Sambungkan &amp; tes cetak';
+    const winHelp = isWindows ? `<div class="notice" style="margin-top:12px" id="prnWin"><i class="fa-brands fa-bluetooth-b"></i><div>
+        <b>Printer Bluetooth di laptop (mis. RPP02N), cukup sekali:</b>
+        <ol style="margin:6px 0 0;padding-left:18px;line-height:1.6;font-size:13px">
+          <li>Nyalakan printer, lalu <a href="ms-settings:bluetooth"><b>buka Pengaturan Bluetooth Windows</b></a> → <i>Add device</i> → <i>Bluetooth</i> → <b>RPP02N</b> (PIN bila diminta: <b>0000</b> atau <b>1234</b>).</li>
+          <li>Kembali ke sini, klik <b>${goLabel}</b> → pilih <b>RPP02N</b> (atau <i>Standard Serial over Bluetooth link</i>) → <b>Connect</b>.</li>
+        </ol>Setelah itu printer diingat: cukup nyalakan printer dan klik cetak struk.</div></div>` : '';
+    const m = modal({ title: `<i class="fa-solid fa-print"></i> ${after ? 'Sambungkan printer struk' : 'Printer struk di perangkat ini'}`, size: 'md', body: `
+      <p class="muted" style="margin:0 0 12px;font-size:13.5px">${after ? 'Perangkat ini belum tersambung ke printer struk. ' : ''}Pilihan ini hanya berlaku di HP/laptop ini. Ukuran kertas: <b>${mm} mm</b> (diatur Owner di Konfigurasi → Nota &amp; Struk).</p>
+      <div class="pk-opts prn-opts">${avail.map((k) => `<label class="pk-opt"><input type="radio" name="prnMode" value="${k}" ${k === pre ? 'checked' : ''}><span><i class="${MODES[k].icon}"></i><b>${MODES[k].label}</b><small>${MODES[k].desc}</small></span></label>`).join('')}</div>
+      ${!navigator.bluetooth && !navigator.serial ? '<p class="muted" style="font-size:12.5px;margin:10px 0 0"><i class="fa-solid fa-circle-info"></i> Browser ini tidak bisa menyambung ke printer Bluetooth (mis. iPhone/Safari/Firefox). Pakai Chrome atau Edge.</p>' : ''}
+      ${winHelp}
+      <div class="notice" style="margin-top:12px" id="prnNow"><i class="fa-solid fa-circle-info"></i><div>${!saved() ? 'Belum ada printer yang disambungkan di perangkat ini.' : cur === 'browser' ? 'Sekarang: dialog cetak browser.' : `Sekarang: <b>${esc(MODES[cur].label)}</b>${c.name ? ' · ' + esc(c.name) : ''}`}</div></div>
+      <details style="margin-top:10px" id="prnHelp"><summary>Bila printer tidak tersambung</summary><ol style="font-size:13px;margin:8px 0 0;padding-left:18px;line-height:1.6">
+        <li>Nyalakan printer, pastikan kertas terpasang dan baterai cukup.</li>
+        <li>Printer hanya bisa tersambung ke satu perangkat. Matikan Bluetooth di HP lain yang pernah memakai printer ini.</li>
+        <li><b>Laptop:</b> bila RPP02N tidak ada di daftar port, pasangkan dulu di Pengaturan Bluetooth Windows (langkah di atas). Bila ada dua port, coba yang lain.</li>
+        <li><b>HP Android:</b> bila RPP02N tidak muncul di <i>Bluetooth langsung</i>, klik <i>Tampilkan semua perangkat</i>, atau pakai <i>Aplikasi RawBT</i>.</li>
+        <li>Tidak bisa juga? Pilih <i>Dialog cetak browser</i> (perlu driver printer terpasang).</li></ol></details>`,
+      foot: `<button type="button" class="btn btn-light" id="prnAll" hidden><i class="fa-brands fa-bluetooth-b"></i> Tampilkan semua perangkat</button><button type="button" class="btn btn-primary" id="prnTest"><i class="fa-solid fa-print"></i> ${goLabel}</button>` });
     const sel = () => (m.el.querySelector('input[name="prnMode"]:checked') || {}).value || 'browser';
-    const sync = () => { const v = sel(); m.$('#prnAll').hidden = v !== 'bt'; m.$('#prnTest').innerHTML = v === 'browser' ? '<i class="fa-solid fa-check"></i> Simpan' : '<i class="fa-solid fa-print"></i> Sambungkan &amp; tes cetak'; };
+    const sync = () => {
+      const v = sel(); m.$('#prnAll').hidden = v !== 'bt'; if (m.$('#prnWin')) m.$('#prnWin').hidden = v !== 'serial';
+      m.$('#prnTest').innerHTML = v === 'browser' ? `<i class="fa-solid fa-check"></i> ${after ? 'Simpan &amp; cetak' : 'Simpan'}` : `<i class="fa-solid fa-print"></i> ${goLabel}`;
+    };
     m.el.addEventListener('change', (e) => { if (e.target.name === 'prnMode') sync(); }); sync();
     const run = async (all) => {
-      const v = sel(); const prev = cfg();
-      if (v !== prev.mode) { bt.dev = null; bt.ch = null; }
-      save({ mode: v, name: v === prev.mode ? prev.name : '' });
-      if (v === 'browser') { toast('Struk akan dicetak lewat dialog cetak browser.'); m.close(); stateBtn(); return; }
+      const v = sel(); const prev = cfg(); const had = saved();
+      if (v !== prev.mode) { bt.dev = null; bt.ch = null; serialCur = null; }
+      save(v === prev.mode ? { mode: v } : { mode: v, name: '', port: '' });
+      if (v === 'browser') { toast('Struk akan dicetak lewat dialog cetak browser.'); m.close(); stateBtn(); if (after) after(); return; }
       const b = m.$('#prnTest'); b.disabled = true;
-      try { await send(testDoc(mm), true, all); toast(v === 'rawbt' ? 'Tes cetak dikirim ke aplikasi RawBT.' : 'Printer tersambung. Cek kertas tes yang keluar.'); m.close(); }
-      catch (e) { if (!(e && e.name === 'NotFoundError')) toast(errText(e), 'err'); else toast('Printer belum dipilih.', 'err'); save({ mode: prev.mode, name: prev.name }); }
-      finally { b.disabled = false; stateBtn(); }
+      try {
+        if (after) { await connect(v, all); m.close(); stateBtn(); after(); return; }
+        await send(testDoc(mm), true, all); toast(v === 'rawbt' ? 'Tes cetak dikirim ke aplikasi RawBT.' : 'Printer tersambung. Cek kertas tes yang keluar.'); m.close();
+      } catch (e) {
+        toast(e && e.name === 'NotFoundError' ? 'Printer belum dipilih.' : errText(e), 'err');
+        if (had) save({ mode: prev.mode, name: prev.name, port: prev.port }); else try { localStorage.removeItem(KEY); } catch (x) { /* abaikan */ }
+      } finally { b.disabled = false; stateBtn(); }
     };
     m.$('#prnTest').addEventListener('click', () => run(false));
     m.$('#prnAll').addEventListener('click', () => run(true));
@@ -273,9 +326,9 @@
     const b = document.getElementById('prnBtn'); if (!b) return;
     const m = mode(), c = cfg();
     b.innerHTML = `<i class="fa-solid fa-print"></i>${m !== 'browser' ? '<span class="dot prn-on"></span>' : ''}`;
-    b.title = m === 'browser' ? 'Printer struk: dialog cetak browser. Klik untuk menyambungkan printer Bluetooth / kabel.' : `Printer struk: ${MODES[m].label}${c.name ? ' (' + c.name + ')' : ''}. Klik untuk mengubah.`;
+    b.title = !saved() ? 'Printer struk belum disambungkan. Klik untuk menyambungkan printer Bluetooth / kabel.' : m === 'browser' ? 'Printer struk: dialog cetak browser. Klik untuk menyambungkan printer Bluetooth / kabel.' : `Printer struk: ${MODES[m].label}${c.name ? ' (' + c.name + ')' : ''}. Klik untuk mengubah.`;
     b.setAttribute('aria-label', b.title);
   }
 
-  window.Printer = { mode, direct, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, testDoc, Doc, ascii, wrap, MODES };
+  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, testDoc, Doc, ascii, wrap, MODES };
 })();

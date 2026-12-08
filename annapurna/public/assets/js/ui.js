@@ -1478,7 +1478,10 @@
   }
   /* Printer langsung (Bluetooth/kabel, lihat printer.js) dipakai bila dipilih di perangkat ini; selain itu dialog cetak browser */
   const directPrinter = () => (window.Printer && window.Printer.direct() ? window.Printer : null);
+  /* Panel admin, perangkat belum pernah diatur: sambungkan printer dulu, lalu struk yang diminta langsung dicetak */
+  const printerFirst = (again) => { if (!(window.Printer && window.Printer.firstTime())) return false; window.Printer.setup({ after: again }); return true; };
   function printStruk(x, kind, mm) {
+    if (printerFirst(() => printStruk(x, kind, mm))) return;
     const PR = directPrinter();
     if (PR) { mm = +mm || +Object.assign({ paper: 58 }, DB.settings().receipt || {}).paper || 58; PR.print(PR.rentSaleDoc(x, kind, mm), () => printStrukHtml(x, kind, mm)); return; }
     printStrukHtml(x, kind, mm);
@@ -1489,6 +1492,7 @@
     w.document.open(); w.document.write(strukHtml(x, kind, mm)); w.document.close();
   }
   function ldStruk(o, mm, viaBrowser) {
+    if (!viaBrowser && printerFirst(() => ldStruk(o, mm))) return;
     const { Laundry } = window.Ann;
     const st = DB.settings(); const RC = Object.assign({ paper: 58 }, st.receipt || {}); mm = +mm || +RC.paper || 58;
     const PR = viaBrowser ? null : directPrinter();

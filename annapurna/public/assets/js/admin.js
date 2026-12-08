@@ -1445,7 +1445,7 @@ Terima kasih atas kesabarannya.`;
         <div class="kv hl"><span>Sudah dibayar</span><span>${rupiah(bl.paid)}</span></div>
         ${bl.ongkirSet || bl.due ? `<div class="kv"><span>Sisa layanan</span><strong style="color:${bl.due ? 'var(--orange)' : 'var(--g700)'}">${bl.due ? rupiah(bl.due) : 'Lunas'}</strong></div>` : ''}
       </div>`; })()}
-      /* Detail hanya menampilkan informasi layanan; aksi ada di daftar booking (satu tombol) & menu Lainnya di footer */
+      ${'' /* Detail hanya menampilkan informasi layanan; aksi ada di daftar booking (satu tombol) & menu Lainnya di footer */}
     </div></div>`;
   }
   /* Ubah / atur layanan (dipakai juga untuk booking kasir & hasil kesepakatan WhatsApp) */

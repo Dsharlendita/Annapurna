@@ -5,7 +5,8 @@
   Admin.init('owner-integrasi', 'Google Drive & Email');
   const T = D.today();
   const G = $('#gf'), M = $('#mf');
-  const ig = () => DB.settings().integration || {};
+  /* Jadwal rekap bawaan sama dengan server (Rekap::duePeriod): nyala, tanggal 1, 06.00, walau belum pernah disimpan */
+  const ig = () => Object.assign({ autoMonthly: true, sendDay: 1, sendTime: '06:00' }, DB.settings().integration || {});
   /* Status sungguhan dari server (BootController::userData): akun Drive yang terhubung & apakah email aktif */
   const info = () => DB.driveInfo() || {};
   const base = document.body.dataset.base || '/';

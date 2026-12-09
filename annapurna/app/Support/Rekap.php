@@ -85,7 +85,10 @@ class Rekap
     public static function duePeriod(?CarbonImmutable $now = null): ?string
     {
         $s = self::settings();
-        if (empty($s['autoMonthly']) || ! DriveConnection::current()) {
+        // Bawaan NYALA (sama dengan tampilan): pengaturan yang belum pernah disimpan Owner tidak mematikan rekap.
+        // Rekap otomatis hanya mati bila Owner sengaja mencabut centang lalu menyimpan (autoMonthly = false).
+        $auto = array_key_exists('autoMonthly', $s) ? (bool) $s['autoMonthly'] : true;
+        if (! $auto || ! DriveConnection::current()) {
             return null;
         }
         $now ??= CarbonImmutable::now(self::TZ);

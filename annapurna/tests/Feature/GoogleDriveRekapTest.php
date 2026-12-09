@@ -238,6 +238,13 @@ class GoogleDriveRekapTest extends TestCase
         ReportArchive::create(['period' => '2026-11', 'drive_folder_id' => 'f', 'drive_folder_url' => 'u', 'path' => [], 'files' => []]);
         $this->assertNull(Rekap::duePeriod($at('2026-12-03 08:00')));           // sudah dibuat
 
+        // Pengaturan belum pernah disimpan (hanya email Owner, seperti di server online): tetap jalan otomatis
+        Setting::set('integration', ['ownerEmail' => 'pemilik@gmail.com']);
+        $this->assertSame('2027-01', Rekap::duePeriod($at('2027-02-01 07:00')));
+        // Owner sengaja mematikan: tidak ada rekap otomatis
+        Setting::set('integration', ['ownerEmail' => 'pemilik@gmail.com', 'autoMonthly' => false]);
+        $this->assertNull(Rekap::duePeriod($at('2027-02-01 07:00')));
+
         $this->actingAs($this->owner);
         $d = BootController::userData();
         $this->assertSame(['connected' => true, 'email' => 'toko@gmail.com'], array_intersect_key($d['drive'], ['connected' => 1, 'email' => 1]));

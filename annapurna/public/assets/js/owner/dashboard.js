@@ -145,7 +145,7 @@
   }
 
   function drawRekap() {
-    const ig = DB.settings().integration || {};
+    const ig = Object.assign({ autoMonthly: true, sendDay: 1, sendTime: '06:00' }, DB.settings().integration || {});
     const drv = DB.driveInfo() || {};
     const last = DB.archives()[0];
     const next = new Date(); next.setDate(1); next.setMonth(next.getMonth() + 1); next.setDate(ig.sendDay || 1);

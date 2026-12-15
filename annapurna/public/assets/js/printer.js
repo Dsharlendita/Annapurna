@@ -137,8 +137,18 @@
   const BLE_NAMES = ['RPP', 'MTP', 'PT-', 'POS', 'Printer', 'BlueTooth Printer', 'Thermal', 'OK', 'XP-', 'MPT', 'RP', 'PRT'];
   const bt = { dev: null, ch: null };
   async function btFind(dev) {
-    const srv = await dev.gatt.connect();
-    const services = await srv.getPrimaryServices();
+    /* Sambungan GATT pertama sering ditolak (NetworkError) bila printer baru dinyalakan atau baru lepas dari HP lain,
+       terutama di Windows: dicoba sampai 3 kali dengan jeda */
+    let services = null;
+    for (let n = 1; ; n++) {
+      try { const srv = await dev.gatt.connect(); services = await srv.getPrimaryServices(); break; }
+      catch (e) {
+        if (e && e.name === 'NotFoundError') throw new Error('Printer tersambung, tapi jalur cetaknya tidak ditemukan. Di laptop pilih "Bluetooth / kabel USB (laptop)"; di HP coba "Aplikasi RawBT".');
+        if (n >= 3 || !e || e.name !== 'NetworkError') throw e;
+        try { dev.gatt.disconnect(); } catch (x) { /* abaikan */ }
+        await sleep(1000 * n);
+      }
+    }
     for (const s of services) {
       let chars = []; try { chars = await s.getCharacteristics(); } catch (e) { continue; }
       const c = chars.find((x) => x.properties.write) || chars.find((x) => x.properties.writeWithoutResponse);
@@ -178,16 +188,25 @@
   const portKey = (p) => { const i = (p.getInfo && p.getInfo()) || {}; return i.bluetoothServiceClassId ? 'bt:' + i.bluetoothServiceClassId : i.usbVendorId ? `usb:${i.usbVendorId}:${i.usbProductId}` : 'com'; };
   const portName = (p) => { const k = portKey(p); return k.startsWith('bt:') ? 'Printer Bluetooth' : k.startsWith('usb:') ? 'Printer kabel USB' : 'Printer Bluetooth / COM'; };
   let serialCur = null;
-  async function serialPort(pick) {
-    if (!pick && serialCur) return serialCur;
+  /* Daftar port yang dicoba berurutan. Windows membuat DUA port COM untuk satu printer Bluetooth (keluar & masuk)
+     dengan tanda yang sama, jadi bila satu gagal dibuka, port berikutnya dicoba */
+  async function serialPorts(pick) {
+    if (!pick && serialCur) return [serialCur];
     if (!pick) {
-      const ports = await navigator.serial.getPorts(); const want = cfg().port;
-      const p = ports.filter((x) => portKey(x) === want).pop() || ports[ports.length - 1];
-      if (p) return (serialCur = p);
+      const ports = (await navigator.serial.getPorts()).reverse(); const want = cfg().port;
+      const list = [...ports.filter((x) => portKey(x) === want), ...ports.filter((x) => portKey(x) !== want)];
+      if (list.length) return list;
     }
     const p = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] });
-    serialCur = p; save({ port: portKey(p), name: portName(p) });
-    return p;
+    save({ port: portKey(p), name: portName(p) });
+    return [p];
+  }
+  async function serialPort(pick) {
+    let err = null;
+    for (const p of await serialPorts(pick)) {
+      try { await serialOpen(p); serialCur = p; return p; } catch (e) { err = e; }
+    }
+    serialCur = null; throw err;
   }
   async function serialOpen(port) {
     if (port.writable) return;
@@ -196,8 +215,7 @@
     try { await port.open(o); } catch (e) { if (e && e.name === 'InvalidStateError') return; await sleep(1200); await port.open(o); }
   }
   async function serialWrite(data, pick) {
-    const port = await serialPort(pick);
-    await serialOpen(port);
+    const port = await serialPort(pick); /* sudah terbuka */
     const w = port.writable.getWriter();
     try { for (let i = 0; i < data.length; i += 512) await w.write(data.slice(i, i + 512)); await sleep(150); }
     finally { w.releaseLock(); try { await port.close(); } catch (e) { /* abaikan */ } }
@@ -243,7 +261,7 @@
   /* Hanya memilih & menyambungkan printer (tanpa tes cetak); dipakai saat cetak pertama agar yang keluar langsung struknya */
   async function connect(m, all) {
     if (m === 'bt') { bt.dev = null; bt.ch = null; await btConnect(true, all); }
-    else if (m === 'serial') { const p = await serialPort(true); await serialOpen(p); try { await p.close(); } catch (e) { /* abaikan */ } }
+    else if (m === 'serial') { const p = await serialPort(true); try { await p.close(); } catch (e) { /* abaikan */ } }
     else if (m === 'usb') await usbDevice(true);
   }
   const errText = (e) => {
@@ -252,6 +270,7 @@
     if (n === 'SecurityError') return 'Browser menolak akses printer. Pastikan memakai Chrome/Edge dan klik tombol cetak langsung.';
     if (n === 'NetworkError' && mode() === 'serial') return 'Port printer tidak bisa dibuka. Pastikan printer menyala, dekat laptop, dan tidak sedang tersambung ke HP. Bila ada dua port RPP02N, klik Atur printer lalu pilih port yang lain.';
     if (n === 'InvalidStateError') return 'Printer sedang dipakai tab atau aplikasi lain. Tutup tab Annapurna yang lain lalu coba lagi.';
+    if (n === 'NetworkError' && mode() === 'bt' && !isAndroid) return 'Bluetooth langsung gagal di laptop ini. Pasangkan printer sekali di Pengaturan Bluetooth Windows, lalu pilih cara "Bluetooth / kabel USB (laptop)".';
     if (n === 'NetworkError') return 'Printer tidak bisa disambungkan. Pastikan printer menyala, dekat, dan tidak sedang tersambung ke HP lain.';
     return (e && e.message) || 'Gagal mengirim ke printer.';
   };

@@ -48,7 +48,7 @@ class AuthPayload
 
         return match ($user->role) {
             'owner' => route('owner.dashboard'),
-            'admin' => route('admin.pengembalian'),   // staff langsung ke halaman "Hari ini"
+            'admin' => route('admin.dashboard'),       // staff langsung ke Dashboard (ringkasan hari ini ada di sana)
             default => route('home'),
         };
     }

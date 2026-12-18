@@ -23,10 +23,12 @@
   const A = (p) => url('admin/' + p), O = (p) => url('owner/' + p);
 
   /* Barang Keluar & Kembali + Perawatan unit kini jadi tab di menu Booking Rental → badge-nya ikut di sini */
-  const bookingBadge = () => DB.bookings().filter((b) => b.status === 'menunggu_konfirmasi' || (b.status === 'disewa' && b.end <= D.today())).length + pendingRequests().length;
+  /* "Ambil & kembali" (tab Booking Rental): yang harus diambil hari ini (atau lewat jadwal) + yang harus kembali hari ini / terlambat */
+  const todayBadge = () => { const T = D.today(); return DB.bookings().filter((b) => (b.status === 'dikonfirmasi' && b.start <= T) || (b.status === 'disewa' && b.end <= T)).length; };
+  const bookingBadge = () => DB.bookings().filter((b) => b.status === 'menunggu_konfirmasi').length + pendingRequests().length + todayBadge();
   const op = (id) => OPS.find((o) => o.id === id);
   const OPS = [
-    { id: 'kasir', href: A('kasir'), icon: 'fa-cash-register', label: 'Kasir (offline)' },
+    { id: 'kasir', href: A('kasir'), icon: 'fa-cash-register', label: 'Kasir toko' },
     { id: 'booking', href: A('booking'), icon: 'fa-calendar-check', label: 'Booking Rental', cnt: bookingBadge },
     { id: 'barang', href: A('barang'), icon: 'fa-boxes-stacked', label: 'Data Barang' },
     { id: 'penjualan', href: A('penjualan'), icon: 'fa-bag-shopping', label: 'Penjualan', cnt: () => DB.sales().filter((s) => ['diproses', 'dikemas'].includes(s.status) || s.paymentStatus === 'verifying').length },
@@ -57,9 +59,9 @@
     { id: 'keuangan', href: A('keuangan'), icon: 'fa-cash-register', label: 'Kas Harian' },
   ];
   /* Halaman yang digabung jadi tab: id halaman → id menu induk */
-  const PARENT = { kalender: 'booking', permintaan: 'booking', perawatan: 'booking', pengembalian: 'booking', 'owner-integrasi': 'laporan', pengaturan: isOwner ? 'owner-konfigurasi' : '', sop: '', ...(isOwner ? { dashboard: 'owner-dashboard' } : {}) };
+  const PARENT = { pengembalian: 'booking', kalender: 'booking', permintaan: 'booking', perawatan: 'booking', 'owner-integrasi': 'laporan', pengaturan: isOwner ? 'owner-konfigurasi' : '', sop: '', ...(isOwner ? { dashboard: 'owner-dashboard' } : {}) };
   const SUBTABS = {
-    booking: [['booking', 'Daftar booking', A('booking'), 'fa-list'], ['kalender', 'Kalender', A('kalender'), 'fa-calendar-days', () => svcSchedule(D.today(), D.addDays(D.today(), 1)).length], ['permintaan', 'Permintaan', A('permintaan'), 'fa-arrows-rotate', () => pendingRequests().length], ['pengembalian', 'Keluar & kembali', A('pengembalian'), 'fa-right-left', () => DB.bookings().filter((b) => b.status === 'disewa' && b.end <= D.today()).length], ['perawatan', 'Perawatan unit', A('perawatan'), 'fa-soap', () => { const q = DB.careQueue(); return q.cuci.length + q.perbaikan.length; }]],
+    booking: [['booking', 'Daftar booking', A('booking'), 'fa-list'], ['pengembalian', 'Ambil & kembali', A('pengembalian'), 'fa-right-left', todayBadge], ['kalender', 'Kalender', A('kalender'), 'fa-calendar-days', () => svcSchedule(D.today(), D.addDays(D.today(), 1)).length], ['permintaan', 'Permintaan', A('permintaan'), 'fa-arrows-rotate', () => pendingRequests().length], ['perawatan', 'Perawatan unit', A('perawatan'), 'fa-soap', () => { const q = DB.careQueue(); return q.cuci.length + q.perbaikan.length; }]],
     ...(isOwner ? {
       'owner-dashboard': [['owner-dashboard', 'Ringkasan bisnis', O('dashboard'), 'fa-chart-line'], ['dashboard', 'Operasional hari ini', A('dashboard'), 'fa-sun']],
       laporan: [['laporan', 'Laporan', A('laporan'), 'fa-file-lines'], ['owner-integrasi', 'Rekap otomatis (Drive & Email)', O('integrasi'), 'fa-cloud-arrow-up']],
@@ -355,16 +357,18 @@ Terima kasih atas kesabarannya.`;
       <div class="sp"></div>
       <div class="gsearch" id="gs"><i class="fa-solid fa-magnifying-glass"></i><input id="gsIn" placeholder="Cari booking, customer, no. HP, barang…" autocomplete="off" aria-label="Pencarian cepat"><kbd>/</kbd><div class="gs-res" id="gsRes" role="listbox"></div></div>
       <button class="btn btn-light btn-sm scan-btn" id="scanBtn" title="Scan QR nota customer"><i class="fa-solid fa-qrcode"></i><span> Scan QR</span></button>
-      <button class="icon-btn snd-btn" id="sndBtn" type="button"></button>
-      ${window.Printer ? '<button class="icon-btn prn-btn" id="prnBtn" type="button"></button>' : ''}
-      <span class="date"><i class="fa-regular fa-calendar"></i> ${D.HARI[new Date().getDay()]}, ${D.fmtDate(D.today(), true)}</span>
+      <span class="date" title="${D.HARI[new Date().getDay()]}, ${D.fmtDate(D.today(), true)}"><i class="fa-regular fa-calendar"></i> <span class="d-long">${D.HARI[new Date().getDay()]}, ${D.fmtDate(D.today(), true)}</span><span class="d-short">${D.HARI[new Date().getDay()].slice(0, 3)}, ${D.fmtDate(D.today()).replace(/\s\d{4}$/, '')}</span></span>
       <div class="dropdown">
         <button class="icon-btn" data-dd aria-label="Notifikasi"><i class="fa-regular fa-bell"></i>${unread ? `<span class="dot">${unread > 99 ? "99+" : unread}</span>` : ''}</button>
         <div class="dropdown-menu notif-menu nx-menu" style="right:0" id="admNx"></div>
       </div>
-      <div class="dropdown" id="whoDd"><button class="who" data-dd aria-label="Menu akun"><span class="av">${esc(me.name.charAt(0))}</span><span>${esc(me.name)}<small>${isOwner ? '<i class="fa-solid fa-crown" style="color:var(--gold)"></i> Owner' : 'Admin / Staff'}</small></span><i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--muted)"></i></button>
+      <div class="dropdown" id="whoDd"><button class="who" data-dd aria-label="Menu akun"><span class="av">${esc(me.name.charAt(0))}<span class="av-warn" id="avDot" hidden>!</span></span><span>${esc(me.name)}<small>${isOwner ? '<i class="fa-solid fa-crown" style="color:var(--gold)"></i> Owner' : 'Admin / Staff'}</small></span><i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--muted)"></i></button>
         <div class="dropdown-menu who-menu" style="right:0">
           <div class="wm-h"><strong>${esc(me.name)}</strong><small>${esc(me.email)}</small></div>
+          <div class="wm-sec">Perangkat ini</div>
+          <a href="#" class="wm-dev" id="wmSnd"><i class="fa-solid fa-volume-high" id="wmSndIc"></i><span>Suara pesanan baru<small id="wmSndSt"></small></span><span class="wm-sw" id="wmSndSw" aria-hidden="true"></span></a>
+          ${window.Printer ? '<a href="#" class="wm-dev" id="wmPrn"><i class="fa-solid fa-print"></i><span>Printer struk<small id="wmPrnSt"></small></span><i class="fa-solid fa-chevron-right wm-go"></i></a>' : ''}
+          <div class="wm-sep"></div>
           <a href="${A('pengaturan?tab=akun')}"><i class="fa-solid fa-user-pen"></i> Akun saya</a>
           <a href="${A('sop')}"><i class="fa-solid fa-clipboard-list"></i> SOP & Peraturan</a>
           ${isOwner ? `<a href="${A('pengaturan')}"><i class="fa-solid fa-store"></i> Profil toko & rekening</a>` : ''}
@@ -373,8 +377,10 @@ Terima kasih atas kesabarannya.`;
         </div></div>`;
     subTabs(active);
     $('#scanBtn').addEventListener('click', scanQR);
-    $('#sndBtn').addEventListener('click', toggleSound); sndBtnState();
-    if ($('#prnBtn')) { $('#prnBtn').addEventListener('click', () => window.Printer.setup()); window.Printer.stateBtn(); }
+    /* Suara pesanan baru & printer struk ada di menu akun (bilah atas lebih lega). Tanda ! di avatar = suara perlu 1x klik. */
+    sndBtnState(); if (window.Printer) window.Printer.stateBtn();
+    $('#wmSnd').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleSound(); });
+    $('#wmPrn') && $('#wmPrn').addEventListener('click', (e) => { e.preventDefault(); $('#whoDd').classList.remove('open'); window.Printer.setup(); });
     bindSearch();
     $('#menuBtn').addEventListener('click', () => { side.classList.add('open'); $('#sideBg').classList.add('open'); });
     $('#sideBg').addEventListener('click', () => { side.classList.remove('open'); $('#sideBg').classList.remove('open'); });
@@ -860,8 +866,8 @@ Terima kasih atas kesabarannya.`;
   /* ---------- Suara pesanan baru ----------
      Bunyi bel (dibuat Web Audio, tanpa file) lalu suara ucapan bahasa Indonesia, misalnya "Pesanan sewa baru dari Budi".
      Keluar lewat speaker komputer toko. Hanya untuk pesanan online (bukan transaksi kasir rekan sendiri).
-     Nyala/mati per perangkat (localStorage), tombol speaker di topbar. Browser baru mengizinkan suara setelah halaman
-     disentuh/diklik sekali; sebelum itu tombol speaker diberi tanda kuning. */
+     Nyala/mati per perangkat (localStorage), lewat menu akun (Perangkat ini). Browser baru mengizinkan suara setelah halaman
+     disentuh/diklik sekali; sebelum itu avatar diberi tanda ! kuning. */
   const SND_KEY = 'ann-order-sound';
   const sndOn = () => { try { return localStorage.getItem(SND_KEY) !== '0'; } catch (e) { return true; } };
   let actx = null;
@@ -874,12 +880,13 @@ Terima kasih atas kesabarannya.`;
   }
   const sndReady = () => !!(actx && actx.state === 'running');
   function sndBtnState() {
-    const b = document.getElementById('sndBtn'); if (!b) return;
     const on = sndOn(), wait = on && !sndReady();
-    b.innerHTML = `<i class="fa-solid ${on ? 'fa-volume-high' : 'fa-volume-xmark'}"></i>${wait ? '<span class="dot snd-wait">!</span>' : ''}`;
-    b.title = !on ? 'Suara pesanan baru: mati. Klik untuk menyalakan.'
-      : wait ? 'Suara pesanan baru belum bisa bunyi. Klik di mana saja pada halaman ini sekali.' : 'Suara pesanan baru: nyala. Klik untuk mematikan.';
-    b.setAttribute('aria-label', b.title);
+    const st = document.getElementById('wmSndSt'), ic = document.getElementById('wmSndIc'), sw = document.getElementById('wmSndSw'), dot = document.getElementById('avDot');
+    if (st) st.textContent = !on ? 'Mati di perangkat ini' : wait ? 'Klik di mana saja sekali agar bisa bunyi' : 'Nyala';
+    if (st) st.classList.toggle('warn', wait);
+    if (ic) ic.className = `fa-solid ${on ? 'fa-volume-high' : 'fa-volume-xmark'}`;
+    if (sw) sw.classList.toggle('on', on);
+    if (dot) { dot.hidden = !wait; dot.title = wait ? 'Suara pesanan baru belum bisa bunyi. Klik di mana saja pada halaman ini sekali.' : ''; }
   }
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { if (sndOn() && !sndReady()) { audioCtx(); setTimeout(sndBtnState, 300); } }, { capture: true, passive: true }));
   function chime() {
@@ -991,7 +998,8 @@ Terima kasih atas kesabarannya.`;
   }
 
   const BK = {
-    async verifyDP(b) {
+    /* opt.quiet: dipakai dari dialog pembatalan (bukti valid lalu langsung dibatalkan) → tanpa notifikasi "dikonfirmasi" ke customer */
+    async verifyDP(b, opt = {}) {
       const from = b.status;
       const fresh = await srvBooking(b, 'verifikasi', { action: 'terima' }); if (!fresh) return false;
       b = fresh;
@@ -999,18 +1007,20 @@ Terima kasih atas kesabarannya.`;
       b.paymentStatus = 'dp_paid'; b.status = 'dikonfirmasi';
       log(b, 'Pembayaran DP diverifikasi, booking dikonfirmasi', 'rental', `Mengonfirmasi booking ${NO(b)} (DP ${rupiah(b.dp)} diverifikasi)`, chg('Status booking', rl(from), rl('dikonfirmasi')));
       DB.saveBooking(b);
+      if (opt.quiet) return true;
       DB.notify(b.customer.email, 'Booking dikonfirmasi', `DP ${rupiah(b.dp)} untuk ${NO(b)} diterima. Barang bisa diambil ${D.fmtDate(b.start, true)}.`, `pesanan?id=${b.id}`);
       toast(`${NO(b)} dikonfirmasi.`);
       return true;
     },
-    async rejectProof(b) {
-      const r = await confirmBox({ title: `Tolak bukti bayar ${NO(b)}?`, text: 'Customer akan diminta mengunggah ulang bukti pembayaran.', ok: 'Tolak bukti', danger: true, input: { label: 'Alasan penolakan (mis. nominal tidak sesuai)' } });
+    async rejectProof(b, opt = {}) {
+      const r = opt.reason != null ? opt.reason : await confirmBox({ title: `Tolak bukti bayar ${NO(b)}?`, text: 'Customer akan diminta mengunggah ulang bukti pembayaran.', ok: 'Tolak bukti', danger: true, input: { label: 'Alasan penolakan (mis. nominal tidak sesuai)' } });
       if (r === false) return false;
       const fresh = await srvBooking(b, 'verifikasi', { action: 'tolak', reason: val(r) || '' }); if (!fresh) return false;
       b = fresh;
       b.status = 'menunggu_pembayaran'; b.paymentStatus = 'unpaid'; b.proof = null;
       log(b, `Bukti pembayaran ditolak${val(r) ? ': ' + val(r) : ''}`, 'rental', `Menolak bukti pembayaran ${NO(b)}${val(r) ? ` (${val(r)})` : ''}`, chg('Status booking', rl('menunggu_konfirmasi'), rl('menunggu_pembayaran')));
       DB.saveBooking(b);
+      if (opt.quiet) return true;
       DB.notify(b.customer.email, 'Bukti pembayaran ditolak', `Bukti DP ${NO(b)} ditolak${val(r) ? ` (${val(r)})` : ''}. Silakan unggah ulang.`, `pembayaran?ids=${b.id}`);
       toast('Bukti pembayaran ditolak.'); return true;
     },
@@ -1168,32 +1178,92 @@ Terima kasih atas kesabarannya.`;
         if (hasUnits) setTimeout(() => afterReturnPopup(b, uc), 250);
       });
     },
-    adminCancel(b, done) {
-      const hasDp = Rules.paidTotal(b) > 0;
-      const refundable = Rules.canRefund(b);
+    /* Pembatalan oleh admin.
+       - Alasan dipilih dulu. Alasan dari pihak toko (terlambat konfirmasi / barang tidak tersedia) → DP dikembalikan PENUH,
+         tidak memakai aturan H-n (aturan H-n hanya untuk customer yang membatalkan sendiri).
+       - Bila bukti DP sudah dikirim tapi belum dicek: admin memilih bukti valid (DP diverifikasi dulu lalu dikembalikan —
+         alur keuangan tetap: DP masuk → refund diproses lewat "Proses refund") atau tidak valid (bukti ditolak, tanpa refund).
+       opt.storeFault: dibuka dari tombol "Batalkan & kembalikan DP" (tanggal ambil lewat karena toko belum cek bukti). */
+    adminCancel(b, done, opt = {}) {
+      const pend = b.status === 'menunggu_konfirmasi';
+      const paidNow = Rules.paidTotal(b);
+      const dpAmt = paidNow || b.dp || 0;
+      const RS = [['cust', 'Permintaan customer', false], ['late', 'Toko terlambat konfirmasi', true], ['stock', 'Barang tidak tersedia / rusak', true], ['other', 'Lainnya', false]];
+      const S = { r: opt.storeFault ? 'late' : '', valid: opt.storeFault ? 'yes' : '' };
       const m = modal({ title: `Batalkan booking ${NO(b)}`, body: `
-        <div class="field"><label>Alasan pembatalan</label><textarea class="textarea" id="cReason" placeholder="Contoh: permintaan customer via WhatsApp"></textarea></div>
-        ${hasDp ? `<div class="notice ${refundable ? 'green' : 'red'}" style="margin-bottom:12px"><i class="fa-solid fa-circle-info"></i><div>Tanggal ambil ${D.fmtDate(b.start, true)} (${D.diffDays(D.today(), b.start)} hari lagi). Sesuai kebijakan H-${DB.settings().cancelDays}, DP <strong>${refundable ? 'dapat dikembalikan' : 'tidak dikembalikan dan masuk keuangan rental'}</strong>.</div></div>
-        <div class="field"><label>Perlakuan DP (${rupiah(Rules.paidTotal(b))})</label><select class="select" id="cDp"><option value="refund" ${refundable ? 'selected' : ''}>Kembalikan DP (refund)</option><option value="forfeit" ${refundable ? '' : 'selected'}>Tidak dikembalikan (masuk keuangan)</option></select></div>
-        <div id="cRf" ${refundable ? '' : 'hidden'}>${UI.refundFields({ holder: b.customer.name || '' }, { admin: true, optional: true })}</div>` : ''}`,
+        <div class="field"><label>Alasan pembatalan</label>
+          <div class="cx-rs">${RS.map(([k, l, t]) => `<button type="button" class="cx-r" data-rs="${k}">${t ? '<i class="fa-solid fa-store"></i> ' : ''}${l}</button>`).join('')}</div>
+          <textarea class="textarea" id="cReason" placeholder="Contoh: permintaan customer via WhatsApp" style="margin-top:8px"></textarea>
+          <small class="muted" id="cRsHint"></small></div>
+        ${pend ? `<div class="cx-proof"><div class="cx-pf-head">${b.proof ? `<a href="${asset(b.proof)}" target="_blank" rel="noopener"><img src="${asset(b.proof)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ph-x',innerHTML:'<i class=&quot;fa-solid fa-receipt&quot;></i>'}))"></a>` : '<span class="ph-x"><i class="fa-solid fa-receipt"></i></span>'}
+            <div><b>Bukti DP ${rupiah(b.dp)} belum dicek</b><small>Cek mutasi rekening toko dulu. Apakah uangnya sudah masuk?</small></div></div>
+          <div class="cx-valid"><label class="cx-opt"><input type="radio" name="cVal" value="yes"> <span><b>Sudah masuk</b><small>DP dicatat masuk, lalu dikembalikan / diperlakukan sesuai pilihan di bawah.</small></span></label>
+            <label class="cx-opt"><input type="radio" name="cVal" value="no"> <span><b>Tidak ada / bukti tidak valid</b><small>Bukti ditolak, booking batal tanpa refund.</small></span></label></div>
+          <small class="error hidden" id="cValErr">Pilih dulu: uang sudah masuk atau tidak.</small></div>` : ''}
+        <div id="cDpBox">
+          <div class="notice" id="cDpNote" style="margin-bottom:12px"></div>
+          <div class="field"><label>Perlakuan DP (${rupiah(dpAmt)})</label><select class="select" id="cDp"><option value="refund">Kembalikan DP (refund)</option><option value="forfeit">Tidak dikembalikan (masuk keuangan)</option></select></div>
+          <div id="cRf">${UI.refundFields({ holder: b.customer.name || '' }, { admin: true, optional: true })}</div>
+        </div>`,
         foot: `<button class="btn btn-light" data-close>Kembali</button><button class="btn btn-danger" id="cOk">Batalkan booking</button>` });
-      if (hasDp) { UI.refundBind(m.el); m.$('#cDp').addEventListener('change', () => { m.$('#cRf').hidden = m.$('#cDp').value !== 'refund'; }); }
+      const storeFault = () => { const r = RS.find((x) => x[0] === S.r); return !!(r && r[2]); };
+      const dpOn = () => paidNow > 0 || (pend && S.valid === 'yes');
+      let dpTouched = false;
+      const draw = () => {
+        m.$$('[data-rs]').forEach((x) => x.classList.toggle('on', x.dataset.rs === S.r));
+        m.$$('[name=cVal]').forEach((x) => { x.checked = x.value === S.valid; x.closest('.cx-opt').classList.toggle('on', x.checked); });
+        m.$('#cDpBox').hidden = !dpOn();
+        const sf = storeFault(); const ok = Rules.canRefund(b);
+        if (!dpTouched) m.$('#cDp').value = sf || ok ? 'refund' : 'forfeit';
+        const pct = DB.settings().refundPercent ?? 100;
+        const note = m.$('#cDpNote');
+        note.className = `notice ${sf || ok ? 'green' : 'red'}`;
+        note.innerHTML = `<i class="fa-solid fa-circle-info"></i><div>${sf
+          ? `Batal karena <b>pihak toko</b>: DP dikembalikan <strong>penuh ${rupiah(dpAmt)}</strong>, tidak memakai aturan H-${DB.settings().cancelDays}.`
+          : `Tanggal ambil ${D.fmtDate(b.start, true)} (${D.diffDays(D.today(), b.start)} hari lagi). Sesuai kebijakan H-${DB.settings().cancelDays}, DP <strong>${ok ? `dapat dikembalikan${pct < 100 ? ` ${pct}%` : ''}` : 'tidak dikembalikan dan masuk keuangan rental'}</strong>.`}</div>`;
+        m.$('#cRf').hidden = m.$('#cDp').value !== 'refund';
+        m.$('#cRsHint').textContent = sf ? 'Alasan dari pihak toko → DP customer dikembalikan penuh.' : '';
+      };
+      UI.refundBind(m.el);
+      m.$$('[data-rs]').forEach((x) => x.addEventListener('click', () => {
+        const prev = RS.find((r) => r[0] === S.r); const ta = m.$('#cReason');
+        S.r = x.dataset.rs; dpTouched = false;
+        const lbl = RS.find((r) => r[0] === S.r)[1];
+        if (S.r === 'other') { if (prev && ta.value === prev[1]) ta.value = ''; ta.focus(); }
+        else if (!ta.value.trim() || (prev && ta.value === prev[1])) ta.value = lbl;
+        ta.classList.remove('err'); draw();
+      }));
+      m.$$('[name=cVal]').forEach((x) => x.addEventListener('change', () => { S.valid = x.value; m.$('#cValErr').classList.add('hidden'); draw(); }));
+      m.$('#cDp').addEventListener('change', () => { dpTouched = true; m.$('#cRf').hidden = m.$('#cDp').value !== 'refund'; });
+      if (S.r) m.$('#cReason').value = RS.find((r) => r[0] === S.r)[1];
+      draw();
       m.$('#cOk').addEventListener('click', async () => {
         const reason = m.$('#cReason').value.trim(); if (!reason) { m.$('#cReason').classList.add('err'); m.$('#cReason').focus(); return; }
+        if (pend && !S.valid) { m.$('#cValErr').classList.remove('hidden'); return; }
+        const hasDp = dpOn();
         const mode = hasDp ? m.$('#cDp').value : 'none';
+        const full = storeFault() && mode === 'refund';
         /* Metode pengembalian (transfer/tunai) boleh dilengkapi nanti saat Proses refund */
         let refund = null; if (mode === 'refund') { const rf = UI.refundRead(m.el, { optional: true }); if (!rf.ok) return; refund = rf.data; }
         const from = b.status;
-        /* Simpan ke server dulu (server menghitung hak refund & mencatat metode pengembalian) */
-        const fresh = await Api.busy(m.$('#cOk'), () => srvBooking(b, 'batal', Object.assign({ reason, dp_mode: mode === 'forfeit' ? 'forfeit' : 'refund' }, UI.refundPayload(refund))), 'Membatalkan…');
-        if (!fresh) return;
+        const btn = m.$('#cOk'); btn.disabled = true;
+        try {
+          /* Bukti belum dicek: catat dulu hasil cek bukti (memakai alur verifikasi / tolak yang sudah ada) */
+          if (pend && S.valid === 'yes') { if (!(await BK.verifyDP(b, { quiet: true }))) return; b = DB.booking(b.id) || b; }
+          if (pend && S.valid === 'no') { if (!(await BK.rejectProof(b, { quiet: true, reason: `Bukti DP tidak valid — booking dibatalkan (${reason})` }))) return; b = DB.booking(b.id) || b; }
+        } finally { btn.disabled = false; }
+        /* Simpan ke server (server menghitung hak refund & mencatat metode pengembalian) */
+        const fresh = await Api.busy(btn, () => srvBooking(b, 'batal', Object.assign({ reason, dp_mode: mode === 'forfeit' ? 'forfeit' : mode === 'refund' ? 'refund' : 'none', full_refund: full }, UI.refundPayload(refund))), 'Membatalkan…');
+        if (!fresh) { if (pend && S.valid === 'yes') { toast('DP sudah dikonfirmasi, tapi pembatalan gagal tersimpan. Coba Batalkan lagi.', 'err'); m.close(); done && done(); } return; }
         b = fresh; b.status = 'dibatalkan';
-        b.cancel = { at: D.nowStamp(), reason, by: 'admin', refundable: mode === 'refund', refundStatus: mode === 'refund' ? 'menunggu' : mode === 'forfeit' ? 'hangus' : 'tidak_perlu', ...(refund ? { refund } : {}) };
+        const due = mode === 'refund' ? (b.cancel && b.cancel.refundDue != null ? b.cancel.refundDue : Math.round(Rules.paidTotal(b) * (full ? 1 : (DB.settings().refundPercent ?? 100) / 100))) : null;
+        b.cancel = { at: D.nowStamp(), reason, by: 'admin', refundable: mode === 'refund', refundStatus: mode === 'refund' ? 'menunggu' : mode === 'forfeit' ? 'hangus' : 'tidak_perlu', ...(full ? { full: true } : {}), ...(due != null ? { refundDue: due } : {}), ...(refund ? { refund } : {}) };
         if (hasDp) b.paymentStatus = mode === 'refund' ? 'refund_pending' : 'forfeited';
-        log(b, `Booking dibatalkan admin: ${reason}`, 'pembatalan', `Membatalkan booking ${NO(b)}: ${reason}`, [{ field: 'Status booking', from: rl(from), to: rl('dibatalkan') }, ...(hasDp ? [{ field: 'Perlakuan DP', from: '', to: mode === 'refund' ? 'Dikembalikan (refund)' : 'Tidak dikembalikan (masuk keuangan)' }] : [])]);
+        const dpTxt = mode === 'refund' ? `Dikembalikan${full ? ' penuh (kesalahan toko)' : ''} ${rupiah(due || 0)}` : 'Tidak dikembalikan (masuk keuangan)';
+        log(b, `Booking dibatalkan admin: ${reason}`, 'pembatalan', `Membatalkan booking ${NO(b)}: ${reason}`, [{ field: 'Status booking', from: rl(from), to: rl('dibatalkan') }, ...(pend ? [{ field: 'Bukti DP', from: 'Belum dicek', to: S.valid === 'yes' ? 'Valid (uang masuk)' : 'Tidak valid (ditolak)' }] : []), ...(hasDp ? [{ field: 'Perlakuan DP', from: '', to: dpTxt }] : [])]);
         DB.saveBooking(b);
-        DB.notify(b.customer.email, 'Booking dibatalkan', `${NO(b)} dibatalkan (${reason}).${mode === 'refund' ? (refund && refund.method === 'tunai' ? ' DP bisa diambil tunai di toko.' : ' DP akan dikembalikan maks. 2×24 jam.') : mode === 'forfeit' ? ' DP tidak dapat dikembalikan sesuai kebijakan.' : ''}`, `pesanan?tab=riwayat`);
-        m.close(); toast('Booking dibatalkan.'); done && done();
+        DB.notify(b.customer.email, 'Booking dibatalkan', `${NO(b)} dibatalkan (${reason}).${mode === 'refund' ? `${full ? ` Mohon maaf atas kendala dari kami — DP ${rupiah(due || 0)} dikembalikan penuh.` : ''}${refund && refund.method === 'tunai' ? ' DP bisa diambil tunai di toko.' : ' DP akan dikembalikan maks. 2×24 jam.'}` : mode === 'forfeit' ? ' DP tidak dapat dikembalikan sesuai kebijakan.' : pend ? ' Bukti DP tidak dapat kami terima.' : ''}`, `pesanan?tab=riwayat`);
+        m.close(); toast(mode === 'refund' ? 'Booking dibatalkan. DP masuk antrean "Proses refund".' : 'Booking dibatalkan.'); done && done();
       });
     },
     /* Proses refund DP pembatalan:
@@ -1224,7 +1294,7 @@ Terima kasih atas kesabarannya.`;
       return new Promise((resolve) => {
         let settled = false; const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
         const m = modal({ title: `Proses refund DP · ${NO(b)}`, size: 'lg', body: `
-          <div class="notice green" style="margin-bottom:12px"><i class="fa-solid fa-hand-holding-dollar"></i><div>Kembalikan <b>${rupiah(amt)}</b>${pct < 100 ? ` (${pct}% dari DP sesuai aturan refund)` : ''} ke <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone || '-')}.${c.reason ? `<br><small>Alasan batal: ${esc(c.reason)}</small>` : ''}</div></div>
+          <div class="notice green" style="margin-bottom:12px"><i class="fa-solid fa-hand-holding-dollar"></i><div>Kembalikan <b>${rupiah(amt)}</b>${pct < 100 && !(b.cancel && b.cancel.full) && amt < Rules.paidTotal(b) ? ` (${pct}% dari DP sesuai aturan refund)` : (b.cancel && b.cancel.full) ? ' (dikembalikan penuh — batal karena pihak toko)' : ''} ke <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone || '-')}.${c.reason ? `<br><small>Alasan batal: ${esc(c.reason)}</small>` : ''}</div></div>
           <div id="rfInfo">${rf ? `<div class="rf-acc-h"><b>Pilihan customer: ${esc(rf.method === 'tunai' ? 'Tunai di toko' : 'Transfer')}</b>${needPick ? '' : '<button type="button" class="link-btn" id="rfEdit"><i class="fa-solid fa-pen"></i> Ubah metode / rekening</button>'}</div>${needPick ? '' : accCard()}` : `<div class="notice amber"><i class="fa-solid fa-circle-exclamation"></i><div>${noPickMsg}</div></div>`}</div>
           <div id="rfPick" ${needPick ? '' : 'hidden'}>${UI.refundFields(Object.assign({ holder: b.customer.name || '' }, rf || {}), { admin: true })}</div>
           <div class="field" style="margin-top:14px"><label id="rfProofLbl"></label>
@@ -1807,7 +1877,7 @@ Terima kasih atas kesabarannya.`;
         <div class="kv"><span>Metode bayar</span><span>${esc(b.method || '-')}</span></div>
         <div class="kv"><span>Dibuat</span><span>${D.fmtDateTime(b.createdAt)}</span></div>
       </div>
-      ${dpLate(b) ? `<div class="notice red" style="margin:4px 0 14px"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>${dpLate(b) === 'late' ? `Tanggal ambil (${D.fmtDate(b.start, true)}) sudah lewat` : 'Barang diambil hari ini'}, tapi bukti DP belum dicek.</strong> Cek bukti di bawah lalu <b>Konfirmasi</b> (atau <b>Tolak</b> bila tidak valid), dan hubungi customer.${dpLate(b) === 'late' ? ' Bila customer batal karena keterlambatan dari toko: konfirmasi DP dulu, lalu <b>Batalkan</b> dan pilih <b>Kembalikan DP (refund)</b>.' : ''}<div style="margin-top:8px"><button class="btn btn-wa btn-sm" data-bdpwa><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button></div></div></div>` : ''}
+      ${dpLate(b) ? `<div class="notice red" style="margin:4px 0 14px"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>${dpLate(b) === 'late' ? `Tanggal ambil (${D.fmtDate(b.start, true)}) sudah lewat` : 'Barang diambil hari ini'}, tapi bukti DP belum dicek.</strong> Cek bukti di bawah, lalu <b>Verifikasi DP</b> bila uang sudah masuk, dan hubungi customer.${dpLate(b) === 'late' ? ' Bila customer jadi batal, tekan <b>Batalkan &amp; kembalikan DP</b> — DP dikembalikan penuh karena keterlambatan dari toko.' : ''}<div class="acts" style="justify-content:flex-start;margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn btn-wa btn-sm" data-bdpwa><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${dpLate(b) === 'late' ? '<button class="btn btn-light btn-sm danger-text" data-bdpcx><i class="fa-solid fa-hand-holding-dollar"></i> Batalkan &amp; kembalikan DP</button>' : ''}</div></div></div>` : ''}
       ${svcSection(b)}
       
       ${b.notes ? `<p style="font-size:13.5px"><span class="muted">Catatan:</span> ${esc(b.notes)}</p>` : ''}
@@ -1858,6 +1928,7 @@ Terima kasih atas kesabarannya.`;
     if (m.$('[data-bsettle]')) m.$('[data-bsettle]').addEventListener('click', () => { m.close(); settleModal(id, done); });
     if (m.$('[data-bdue]')) m.$('[data-bdue]').addEventListener('click', () => contactDue(DB.booking(id)));
     if (m.$('[data-bdpwa]')) m.$('[data-bdpwa]').addEventListener('click', () => dpLateWa(DB.booking(id)));
+    if (m.$('[data-bdpcx]')) m.$('[data-bdpcx]').addEventListener('click', () => { m.close(); BK.adminCancel(DB.booking(id), () => { refreshShell(); done && done(); }, { storeFault: true }); });
     m.$('[data-bcontact]').addEventListener('click', async (e) => { const bt = e.currentTarget; bt.disabled = true; try { await contactBooking(DB.booking(id)); } finally { bt.disabled = false; } });
     m.$$('[data-svcact]').forEach((btn) => btn.addEventListener('click', () => { m.close(); (btn.dataset.svcact === 'edit' ? svcEdit : svcPay)(DB.booking(id), () => { refreshShell(); done && done(); bookingModal(id, done); }); }));
     const fin2 = () => { refreshShell(); done && done(); };
@@ -2186,7 +2257,7 @@ ${pay}
       </div>
       ${s.proof ? `<div class="mini-sec"><h4>Bukti pembayaran</h4><img class="proof-img" src="${asset(s.proof)}" alt="Bukti"></div>` : ''}
       <div class="mini-sec"><h4>Riwayat</h4><ul class="timeline">${(s.history || []).slice().reverse().map((h) => `<li>${esc(h.text)}<small>${D.fmtDateTime(h.at)}</small></li>`).join('')}</ul></div>`,
-      foot: `${s.paymentStatus === 'paid' || saleDeliv(s) ? `<a class="btn btn-light" href="${url('invoice?id=' + s.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>` : ''}<button class="btn btn-light" data-ssvc="print" title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Struk</button><button class="btn btn-wa" data-ssvc="contact"><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${acts.map(([k, ic, l, c]) => `<button class="btn ${c}" data-sact="${k}"><i class="fa-solid ${ic}"></i> ${l}</button>`).join('') || '<button class="btn btn-light" data-close>Tutup</button>'}` });
+      foot: `${s.paymentStatus === 'paid' || saleDeliv(s) ? `<a class="btn btn-light" href="${url('invoice?id=' + s.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>` : ''}${UI.saleUnpaid(s) ? `<button class="btn btn-light" disabled title="Struk pembelian baru bisa dicetak setelah pembayaran lunas"><i class="fa-solid fa-print"></i> Struk (belum lunas)</button>` : `<button class="btn btn-light" data-ssvc="print" title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Struk</button>`}<button class="btn btn-wa" data-ssvc="contact"><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${acts.map(([k, ic, l, c]) => `<button class="btn ${c}" data-sact="${k}"><i class="fa-solid ${ic}"></i> ${l}</button>`).join('') || '<button class="btn btn-light" data-close>Tutup</button>'}` });
     m.$$('[data-sact]').forEach((btn) => btn.addEventListener('click', () => { m.close(); runSale(btn.dataset.sact, id, done); }));
     m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-ssvc]'); if (!b) return; const cur = DB.sale(id);
       if (b.dataset.ssvc === 'contact') { contactSale(cur); return; }

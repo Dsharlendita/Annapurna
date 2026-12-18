@@ -28,7 +28,7 @@ class FeData
 
     /** Pengaturan yang boleh diubah Admin (profil toko & rekening). Sisanya hanya Owner. */
     // Kunci pengaturan yang boleh diubah admin: profil toko + nilai varian barang (Data Barang) + gambar item laundry
-    public const ADMIN_SETTINGS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'instagram', 'tiktok', 'address', 'banks', 'attributes', 'laundry', 'laundryOther'];
+    public const ADMIN_SETTINGS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'instagram', 'tiktok', 'socials', 'address', 'banks', 'attributes', 'laundry', 'laundryOther'];
 
     private static function date($d): ?string
     {
@@ -95,6 +95,7 @@ class FeData
             'name' => $p->name,
             'cat' => $p->category_id,
             'img' => $p->img ?? '',
+            'gallery' => array_values(array_filter((array) ($p->images ?? []), 'is_string')) ?: null,
             'rent' => (int) $p->rent_price,
             'rent3' => (int) $p->rent_price_3,
             'rent5' => (int) $p->rent_price_5,
@@ -178,6 +179,7 @@ class FeData
             'name' => $x['name'] ?? $x['id'],
             'category_id' => $x['cat'],
             'img' => $x['img'] ?? null,
+            'images' => array_values(array_slice(array_filter((array) ($x['gallery'] ?? []), fn ($g) => is_string($g) && $g !== ''), 0, 8)) ?: null,
             'rent_price' => $int('rent') ?? 0,
             'rent_price_3' => $int('rent3'),
             'rent_price_5' => $int('rent5'),

@@ -6,11 +6,12 @@
 
   const SECTIONS = [
     ['kategori', 'fa-folder-tree', 'Kategori Barang', 'Kelompok barang di katalog dan form barang.'],
-    ['atribut', 'fa-ruler-combined', 'Atribut Barang', 'Ukuran, warna, kapasitas, dll. per kategori.'],
+    ['atribut', 'fa-ruler-combined', 'Atribut & Varian', 'Varian yang dipakai barang (otomatis), daftar saran, dan atribut info.'],
     ['status', 'fa-toggle-on', 'Kualitas Barang', 'Pilihan kualitas (Sangat Baik, Baik, …).'],
     ['rental', 'fa-calendar-check', 'Aturan Rental', 'DP, aturan durasi & harga paket, jam batas pengembalian.'],
+    ['hero', 'fa-images', 'Gambar Hero', 'Banner bergeser paling atas di beranda: gambar, teks, dan tujuan klik.'],
     ['beranda', 'fa-fire', 'Tampilan Beranda', 'Pratinjau Produk Terlaris & tata cara sewa/beli.'],
-    ['nota', 'fa-receipt', 'Nota & Struk', 'Ukuran kertas struk kasir & pesan penutup.'],
+    ['nota', 'fa-receipt', 'Nota & Struk', 'Ukuran kertas, kop & bagian bawah struk rental, pembelian, laundry.'],
     ['ketentuan', 'fa-file-contract', 'Halaman Ketentuan', 'Semua isi halaman Ketentuan di website: sewa, pembayaran, pembatalan, tektok, laundry, antar & kirim.'],
     ['pesan', 'fa-comment-dots', 'Template Pesan WhatsApp', 'Pesan otomatis ke customer: invoice, nota sewa, pengingat, laundry.'],
     ['asisten', 'fa-comments', 'Asisten Trip (Tanya jawab AI)', 'Topik & jawaban yang dipakai chatbot AI, data toko yang boleh dipakai, pertanyaan belum terjawab.'],
@@ -27,13 +28,14 @@
   const GROUPS = [
     ['barang', 'fa-boxes-stacked', 'Barang', 'Kategori, atribut & varian, kualitas, perawatan & stok.', ['kategori', 'atribut', 'status', 'stok']],
     ['sewa', 'fa-calendar-check', 'Sewa & pembayaran', 'Aturan rental, denda, pembatalan & refund, laundry & jasa tenda, keuangan & ongkir.', ['rental', 'denda', 'batal', 'layanan', 'keuangan']],
-    ['tampilan', 'fa-display', 'Tampilan & dokumen', 'Beranda, nota & struk, halaman ketentuan.', ['beranda', 'nota', 'ketentuan']],
+    ['tampilan', 'fa-display', 'Tampilan & dokumen', 'Gambar hero & beranda, nota & struk, halaman ketentuan.', ['hero', 'beranda', 'nota', 'ketentuan']],
     ['komunikasi', 'fa-comment-dots', 'Komunikasi', 'Template pesan WhatsApp & Asisten Trip (AI).', ['pesan', 'asisten']],
     ['staff', 'fa-user-gear', 'Staff', 'Form & field staff, SOP & peraturan.', ['form', 'sop']],
   ];
   const groupOf = (k) => GROUPS.find((g) => g[4].includes(k)) || GROUPS[0];
   let cur = param('s') && SECTIONS.some((x) => x[0] === param('s')) ? param('s') : 'atribut';
   const S = () => DB.settings();
+  let ntKind = ''; /* tab template struk yang terakhir dibuka (tetap setelah simpan) */
   const TYPE_LABEL = { pilihan: 'Pilihan', teks: 'Teks bebas', angka: 'Angka' };
   const CTX = { umum: 'Umum', barang_keluar: 'Barang keluar', pengembalian: 'Pengembalian', pembatalan: 'Pembatalan & refund', penjualan: 'Penjualan' };
   const TONES = [['green', 'Hijau'], ['blue', 'Biru'], ['amber', 'Kuning'], ['red', 'Merah'], ['gray', 'Abu-abu']];
@@ -337,17 +339,33 @@
     },
     /* ---------- Atribut ---------- */
     atribut() {
-      const A = DB.attributes(true); const P = productsRaw();
-      $('#cfgMain').innerHTML = head('Atribut Barang', 'Contoh: jaket awalnya tanpa ukuran, lalu Owner menambah atribut "Ukuran" untuk kategori Jaket — form barang staff langsung menampilkan pilihan S, M, L, XL tanpa mengubah kode.', '<button class="btn btn-primary btn-sm" id="addAt"><i class="fa-solid fa-plus"></i> Tambah atribut</button>')
-        + `<div class="notice" style="margin-bottom:16px"><i class="fa-solid fa-circle-info"></i><div><strong>Varian stok</strong> = stok dihitung per nilai (misalnya stok jaket M dan L terpisah) dan customer wajib memilih nilainya saat menyewa/membeli. Atribut biasa hanya menjadi informasi di halaman produk.</div></div>
-        <div class="table-wrap"><table class="table"><thead><tr><th>Atribut</th><th>Nilai</th><th>Berlaku untuk</th><th>Dipakai</th><th class="num">Aksi</th></tr></thead><tbody>
-        ${A.map((a) => { const used = P.filter((p) => usesAttr(p, a)).length; const off = a.active === false;
-          return `<tr class="${off ? 'row-off' : ''}"><td><strong>${esc(a.name)}</strong><small>${TYPE_LABEL[a.type]}${a.variant ? ' · <b style="color:var(--g700)">Varian stok</b>' : ''}${a.required ? ' · wajib diisi' : ''}${off ? ' · <b>nonaktif</b>' : ''}</small></td>
+      /* Varian = diambil otomatis dari data barang (yang diketik owner/admin di form barang) + daftar saran (atribut bertanda varian).
+         Atribut info (Gender, Kapasitas, …) tetap per kategori supaya tidak muncul di form barang yang tidak relevan. */
+      const G = variantGroups(); const P = productsRaw();
+      const INFO = DB.attributes(true).filter((a) => !a.variant);
+      const chip = (v, n) => `<span class="${n ? '' : 'sug'}" title="${n ? `${n} barang` : 'Hanya saran, belum dipakai barang'}">${esc(v)}${n ? ` <b>${n}</b>` : ''}</span>`;
+      $('#cfgMain').innerHTML = head('Atribut & Varian Barang', 'Varian (warna, ukuran, model) dibuat langsung di form barang oleh owner atau admin, lalu otomatis terkumpul di sini. Buka <b>Detail</b> untuk melihat kategori & barang yang memakainya, menyeragamkan penulisan, atau mengatur daftar saran.')
+        + `<div class="panel"><div class="panel-h"><h3><i class="fa-solid fa-layer-group" style="color:var(--g600)"></i> Varian barang</h3><button class="btn btn-primary btn-sm" id="addVg"><i class="fa-solid fa-plus"></i> Tambah jenis varian</button></div>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Jenis varian</th><th>Pilihan</th><th>Dipakai di kategori</th><th class="num">Barang</th><th class="num">Aksi</th></tr></thead><tbody>
+        ${G.length ? G.map((g) => `<tr><td><strong>${esc(g.name)}</strong><small>${g.values.length} pilihan${g.attr ? ' · ada daftar saran' : ''}</small></td>
+          <td style="max-width:340px"><div class="chips vg-chips">${g.values.slice(0, 12).map((v) => chip(v.v, v.prods.length)).join('')}${g.values.length > 12 ? `<span class="none">+${g.values.length - 12} lagi</span>` : ''}</div></td>
+          <td>${g.cats.length ? g.cats.map((c) => esc(catName(c))).join(', ') : '<span class="muted">Belum dipakai</span>'}</td><td class="num">${g.prods.length}</td>
+          <td class="num"><button class="btn btn-light btn-xs" data-vg="${esc(g.key)}"><i class="fa-solid fa-magnifying-glass"></i> Detail</button></td></tr>`).join('')
+          : '<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">Belum ada varian. Varian dibuat di form Tambah/Edit barang.</td></tr>'}
+        </tbody></table></div></div>
+        <div class="panel" style="margin-top:16px"><div class="panel-h"><h3><i class="fa-solid fa-tag" style="color:var(--g600)"></i> Atribut info</h3><button class="btn btn-light btn-sm" id="addAt"><i class="fa-solid fa-plus"></i> Tambah atribut info</button></div>
+        <p class="muted" style="font-size:13px;margin:0 0 10px">Keterangan tambahan di halaman produk (bukan stok terpisah), misalnya Gender atau Tipe tenda. Muncul di form barang sesuai kategori yang dipilih.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>Atribut</th><th>Pilihan</th><th>Berlaku untuk</th><th>Dipakai</th><th class="num">Aksi</th></tr></thead><tbody>
+        ${INFO.length ? INFO.map((a) => { const used = P.filter((p) => usesAttr(p, a)).length; const off = a.active === false;
+          return `<tr class="${off ? 'row-off' : ''}"><td><strong>${esc(a.name)}</strong><small>${TYPE_LABEL[a.type]}${off ? ' · <b>nonaktif</b>' : ''}</small></td>
             <td style="max-width:280px"><div class="chips">${a.type === 'pilihan' ? a.values.map((v) => `<span>${esc(v)}</span>`).join('') : `<span class="none">Diisi bebas (${TYPE_LABEL[a.type].toLowerCase()})</span>`}</div></td>
             <td>${(a.cats || []).length ? a.cats.map(catName).map(esc).join(', ') : 'Semua kategori'}</td><td>${used} barang</td>
-            <td><div class="acts"><button class="btn btn-light btn-xs" data-aedit="${a.id}"><i class="fa-solid fa-pen"></i> Edit</button><button class="btn btn-light btn-xs" data-atoggle="${a.id}">${off ? 'Aktifkan' : 'Nonaktifkan'}</button>${used ? '' : DEL_BTN('adel', a.id, 'Hanya untuk atribut yang belum dipakai barang')}</div></td></tr>`; }).join('')}
-        </tbody></table></div>`;
-      $('#addAt').addEventListener('click', () => attrForm());
+            <td><div class="acts"><button class="btn btn-light btn-xs" data-aedit="${a.id}"><i class="fa-solid fa-pen"></i> Edit</button><button class="btn btn-light btn-xs" data-atoggle="${a.id}">${off ? 'Aktifkan' : 'Nonaktifkan'}</button>${used ? '' : DEL_BTN('adel', a.id, 'Hanya untuk atribut yang belum dipakai barang')}</div></td></tr>`; }).join('')
+          : '<tr><td colspan="5" class="muted" style="text-align:center;padding:20px">Belum ada atribut info.</td></tr>'}
+        </tbody></table></div></div>`;
+      $('#addAt').addEventListener('click', () => attrForm(null, { info: true }));
+      $('#addVg').addEventListener('click', () => vgNew());
+      $$('#cfgMain [data-vg]').forEach((b) => b.addEventListener('click', () => vgDetail(b.dataset.vg)));
     },
     /* ---------- Status ---------- */
     status() {
@@ -387,21 +405,232 @@
       $('#saveSs').addEventListener('click', () => { const v = +$('#ssf').elements.idle.value; cfgSave(Object.assign({}, S(), { idleLogoutMin: v }), 'Mengubah logout otomatis staff', [['idleLogoutMin', 'Logout otomatis', (x) => (+x ? `${x} menit` : 'Tidak pernah')]]); });
     },
     /* ---------- Nota & struk kasir ---------- */
+    /* ---------- Gambar Hero beranda: 3 banner bergeser (Sewa → katalog, Beli → belanja, Laundry → laundry) ---------- */
+    hero() {
+      const tmp = DB.heroSlides().map((x) => Object.assign({}, x));
+      const TARGETS = [['katalog', 'Katalog sewa'], ['belanja', 'Belanja (produk jual)'], ['laundry', 'Layanan laundry'], ['paket', 'Paket sewa']];
+      const NAME = { sewa: 'Sewa', beli: 'Beli', laundry: 'Laundry' };
+      const DEFIMG = { sewa: ['assets/img/hero.jpg', 'assets/img/hero-m.jpg'], beli: ['assets/img/hero-slide-beli.jpg', 'assets/img/hero-slide-beli-m.jpg'], laundry: ['assets/img/hero-slide-laundry.jpg', 'assets/img/hero-slide-laundry-m.jpg'] };
+      const busy = new Set();
+      const POS = { left: 'left', center: 'center', right: 'right' };
+      /* Pratinjau = markup & CSS slide yang sama persis dengan beranda, digambar di ukuran asli (desktop 1440×576, HP 390×488)
+         lalu diperkecil proporsional (fitHsp) → tidak ada teks terpotong, selalu ikut berubah saat gambar/teks diganti */
+      const slideHtml = (x, mob) => `<div class="hs ${mob ? 'hs-mob' : ''}" style="height:100%"><div class="hs-track"><div class="hs-slide on">
+          <span class="hs-img"><img src="${asset(mob ? x.imgM || x.img : x.img)}" alt="" style="object-position:${POS[x.pos] || 'center'} center"></span>
+          <div class="wrap hs-tx">${x.eyebrow ? `<span class="hs-eyebrow">${esc(x.eyebrow)}</span>` : ''}<div class="hs-title">${esc(x.title || 'Judul banner')}</div>${x.text ? `<p class="hs-lead">${esc(x.text)}</p>` : ''}${x.cta ? `<span class="hs-cta">${esc(x.cta)} <i class="fa-solid fa-arrow-right"></i></span>` : ''}</div>
+        </div></div></div>`;
+      const over = (x) => `${!x.on ? '<div class="hsp-over"><span><i class="fa-solid fa-eye-slash"></i> Disembunyikan</span></div>' : ''}${busy.has(x.id) ? '<div class="hsp-over dark"><span><i class="fa-solid fa-spinner fa-spin"></i> Mengunggah gambar…</span></div>' : ''}`;
+      const pvDesk = (x) => `<div class="hsp" data-vw="1440" data-vh="576"><div class="hsp-in" style="width:1440px;height:576px">${slideHtml(x, false)}</div>${over(x)}<span class="hsp-tag"><i class="fa-solid fa-desktop"></i> Laptop</span></div>`;
+      const pvMob = (x) => `<div class="hsp hsp-m" data-vw="390" data-vh="488"><div class="hsp-in" style="width:390px;height:488px">${slideHtml(x, true)}</div>${over(x)}<span class="hsp-tag"><i class="fa-solid fa-mobile-screen"></i> HP</span></div>`;
+      const fitHsp = () => $$('#cfgMain .hsp').forEach((el) => { const k = el.clientWidth / +el.dataset.vw; el.querySelector('.hsp-in').style.transform = `scale(${k})`; el.style.height = Math.round(+el.dataset.vh * k) + 'px'; });
+      if (!window.__hspRO) { window.__hspRO = true; addEventListener('resize', () => fitHsp()); }
+      const card = (x, n) => `<div class="cfg-block hs-cfg" data-sid="${x.id}" style="padding:16px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            <h3 style="margin:0"><i class="fa-solid fa-image"></i> Slide ${n + 1} · ${NAME[x.id]}</h3>
+            <label class="chk-line" style="margin:0"><input type="checkbox" data-f="on" ${x.on ? 'checked' : ''}> <span>Tampilkan di beranda</span></label>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;align-items:start">
+            <div>
+              <div data-pv>${pvDesk(x)}</div>
+              <div style="display:flex;gap:12px;align-items:flex-start;margin-top:10px">
+                <div data-pvm>${pvMob(x)}</div>
+                <div style="flex:1;min-width:0">
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <label class="btn btn-light btn-sm" style="cursor:pointer"><i class="fa-solid fa-upload"></i> Ganti gambar<input type="file" accept="image/jpeg,image/png,image/webp" data-up hidden></label>
+                    ${x.img !== DEFIMG[x.id][0] ? `<button type="button" class="btn btn-light btn-sm" data-reset><i class="fa-solid fa-rotate-left"></i> Gambar bawaan</button>` : ''}
+                  </div>
+                  <div class="field" style="margin-top:10px"><label>Fokus gambar</label>
+                    <select class="input" data-f="pos">${[['left', 'Kiri'], ['center', 'Tengah'], ['right', 'Kanan']].map(([v, l]) => `<option value="${v}" ${x.pos === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+                  <small class="muted" style="display:block;line-height:1.45">Bagian gambar yang dijaga tetap terlihat saat banner dipotong (terutama di HP). Teks tampil di sisi kiri, jadi objek utama sebaiknya di kanan.</small>
+                </div>
+              </div>
+            </div>
+            <div>
+              <div class="field"><label>Klik banner membuka</label><select class="input" data-f="to">${TARGETS.map(([v, l]) => `<option value="${v}" ${x.to === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+              <div class="field"><label>Label kecil <span class="opt">(opsional)</span></label><input class="input" data-f="eyebrow" maxlength="40" value="${esc(x.eyebrow)}" placeholder="Contoh: Sewa Alat Camping"></div>
+              <div class="field"><label>Judul</label><input class="input" data-f="title" maxlength="70" value="${esc(x.title)}" placeholder="Contoh: Jelajahi Alam, Lengkapi Petualanganmu"></div>
+              <div class="field"><label>Keterangan <span class="opt">(opsional)</span></label><textarea class="textarea" data-f="text" rows="3" maxlength="200">${esc(x.text)}</textarea></div>
+              <div class="field"><label>Tulisan tombol <span class="opt">(opsional)</span></label><input class="input" data-f="cta" maxlength="30" value="${esc(x.cta)}" placeholder="Contoh: Lihat Katalog Sewa"></div>
+            </div>
+          </div>
+        </div>`;
+      const draw = () => {
+        $('#cfgMain').innerHTML = head('Gambar Hero Beranda', `Banner bergeser di bagian paling atas <a class="link" href="${UI.url('')}" target="_blank" rel="noopener">beranda</a>. Seluruh banner bisa diklik dan membuka halaman tujuannya. Banner berganti otomatis setiap 6 detik dan bisa digeser oleh customer.`)
+          + `<div class="notice" style="margin-bottom:14px"><i class="fa-solid fa-circle-info"></i><div>Gunakan foto <b>mendatar (landscape), minimal 1920 × 800 piksel</b>, format JPG/PNG/WEBP. Gambar otomatis diperkecil sebelum diunggah, sekaligus dibuatkan versi kecil untuk HP. Perubahan gambar & teks baru tampil di beranda setelah <b>Simpan perubahan</b>.</div></div>`
+          + `<div id="hsCards">${tmp.map(card).join('')}</div>${saveBar('saveHs')}`;
+        bind(); fitHsp(); setTimeout(fitHsp, 60);
+      };
+      const redrawPv = (x) => { const c = $(`[data-sid="${x.id}"]`); if (!c) return; c.querySelector('[data-pv]').innerHTML = pvDesk(x); c.querySelector('[data-pvm]').innerHTML = pvMob(x); fitHsp(); };
+      const upload = async (dataUrl) => {
+        const root = document.body.dataset.base || '/'; const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+        const res = await fetch(root + 'api/owner/hero-gambar', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ img: dataUrl }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.ok || !j.path) throw new Error(j.msg || j.message || 'Server menolak gambar (kode ' + res.status + ').');
+        return j.path;
+      };
+      const bind = () => {
+        const box = $('#hsCards');
+        const onEdit = (e) => {
+          const t = e.target, c = t.closest('[data-sid]'); if (!c || !t.dataset.f) return;
+          const x = tmp.find((s) => s.id === c.dataset.sid); x[t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; redrawPv(x);
+        };
+        box.addEventListener('input', onEdit); box.addEventListener('change', async (e) => {
+          const t = e.target; if (!t.matches('[data-up]')) { onEdit(e); return; }
+          const c = t.closest('[data-sid]'); const x = tmp.find((s) => s.id === c.dataset.sid); const f = t.files && t.files[0]; t.value = '';
+          if (!f) return;
+          if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { toast('Pilih gambar JPG, PNG, atau WEBP.', 'err'); return; }
+          busy.add(x.id); redrawPv(x); $('#saveHs').disabled = true;
+          try {
+            const probe = await new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = URL.createObjectURL(f); });
+            if (probe.naturalWidth < 1000 || probe.naturalWidth < probe.naturalHeight) toast('Gambar kecil atau tegak: hasilnya bisa kurang tajam / terpotong. Disarankan foto mendatar min. 1920 px.', 'warn');
+            URL.revokeObjectURL(probe.src);
+            const [big, small] = await Promise.all([fileToDataURL(f, 2200), fileToDataURL(f, 1000)]);
+            const [img, imgM] = await Promise.all([upload(big), upload(small)]);
+            Object.assign(x, { img, imgM }); toast('Gambar diunggah. Klik Simpan perubahan untuk memasang di beranda.');
+          } catch (err) { toast('Gagal mengunggah gambar: ' + (err.message || 'periksa koneksi'), 'err'); }
+          busy.delete(x.id); if (!busy.size) $('#saveHs').disabled = false;
+          draw();
+        });
+        box.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-reset]'); if (!b) return;
+          const x = tmp.find((s) => s.id === b.closest('[data-sid]').dataset.sid); [x.img, x.imgM] = DEFIMG[x.id]; draw();
+        });
+        $('#saveHs').addEventListener('click', () => {
+          if (busy.size) { toast('Tunggu gambar selesai diunggah.', 'err'); return; }
+          const bad = tmp.find((x) => x.on && !String(x.title || '').trim()); if (bad) { toast(`Judul slide ${NAME[bad.id]} wajib diisi.`, 'err'); return; }
+          if (!tmp.some((x) => x.on)) { toast('Minimal 1 slide harus tampil di beranda.', 'err'); return; }
+          const clean = tmp.map((x) => ({ id: x.id, on: !!x.on, to: x.to, img: x.img, imgM: x.imgM, pos: x.pos, eyebrow: String(x.eyebrow || '').trim(), title: String(x.title || '').trim(), text: String(x.text || '').trim(), cta: String(x.cta || '').trim() }));
+          const next = Object.assign({}, S(), { heroSlides: clean });
+          const sum = (v) => (Array.isArray(v) ? v.filter((x) => x.on !== false).map((x) => NAME[x.id] || x.id).join(', ') + ' tampil' : 'bawaan');
+          cfgSave(next, 'Mengubah gambar hero beranda', [['heroSlides', 'Slide hero', sum]]);
+        });
+      };
+      draw();
+    },
     nota() {
-      const r = Object.assign({ paper: 58, footerRent: '', footerSale: '' }, S().receipt || {});
-      $('#cfgMain').innerHTML = head('Nota & Struk', 'Pengaturan struk yang dicetak dari menu Kasir (printer thermal) dan pesan penutup di struk.') + `<div class="panel"><form id="ntf" novalidate>
-        <h4 class="cfg-sub" style="margin-top:0">Ukuran kertas struk</h4>
-        <div class="pk-opts nt-paper">${[[58, '58 mm', 'Printer thermal kecil (paling umum, kertas 57–58 mm).'], [80, '80 mm', 'Printer thermal besar (kertas 79–80 mm), tulisan lebih lega.']].map(([v, t, d]) => `<label class="pk-opt"><input type="radio" name="paper" value="${v}" ${+r.paper === v ? 'checked' : ''}><span><i class="fa-solid fa-receipt"></i><b>${t}</b><small>${d}</small></span></label>`).join('')}</div>
-        <p class="muted" style="font-size:12.5px;margin:8px 0 0"><i class="fa-solid fa-circle-info"></i> Ukuran ini dipakai semua tombol <b>Cetak struk</b>: struk sewa &amp; jual di Kasir, serta struk laundry. Default <b>58 mm</b>. Panjang kertas mengikuti isi struk secara otomatis. Di jendela cetak, pilih printer thermal dan atur <b>Margin: Tidak ada</b>.</p>
-        <h4 class="cfg-sub">Pesan penutup struk</h4>
-        <div class="field"><label>Struk sewa</label><textarea class="textarea" name="footerRent" rows="2" maxlength="200">${esc(r.footerRent)}</textarea></div>
-        <div class="field"><label>Struk penjualan</label><textarea class="textarea" name="footerSale" rows="2" maxlength="200">${esc(r.footerSale)}</textarea></div>
-      </form></div>${saveBar('saveNt')}`;
-      $('#saveNt').addEventListener('click', () => {
-        const E = $('#ntf').elements;
-        const next = Object.assign({}, S(), { receipt: { paper: +$('#ntf').querySelector('input[name="paper"]:checked').value, footerRent: E.footerRent.value.trim(), footerSale: E.footerSale.value.trim() } });
-        cfgSave(next, 'Mengubah pengaturan nota & struk', [['receipt', 'Struk kasir', (v) => (v ? `${v.paper} mm` : '-')]]);
-      });
+      /* Template struk terpisah: Rental (sewa), Pembelian, Laundry. Pratinjau di kanan memakai penyusun struk yang sama dengan printer. */
+      const C = DB.receiptCfg();
+      const tmp = { paper: C.paper, rent: Object.assign({}, C.rent), sale: Object.assign({}, C.sale), laundry: Object.assign({}, C.laundry) };
+      let kind = ['rent', 'sale', 'laundry'].includes(param('t')) && !ntKind ? param('t') : ntKind || 'rent';
+      let pv = { rent: 'dp', laundry: 'lunas' }; /* status contoh di pratinjau */
+      const KINDS = [['rent', 'fa-campground', 'Struk rental'], ['sale', 'fa-bag-shopping', 'Struk pembelian'], ['laundry', 'fa-jug-detergent', 'Struk laundry']];
+      const PR = window.Printer || {};
+      /* Yang diatur Owner hanya KOP (atas), KONTAK & MEDSOS, dan BAGIAN BAWAH. Bagian tengah struk (nota, customer, rincian, total, status bayar) otomatis dari sistem. */
+      const tg = (k, title, desc, def = true) => { const T = tmp[kind]; const on = def ? T[k] !== false : !!T[k];
+        return `<label class="rt-tg"><input type="checkbox" data-rt="${k}" ${on ? 'checked' : ''}><span class="vx-sw" aria-hidden="true"></span><span><b>${title}</b>${desc ? `<small>${desc}</small>` : ''}</span></label>`; };
+      const inp = (k, label, ph, max = 40) => `<div class="field"><label>${label}</label><input class="input" data-rt="${k}" value="${esc(tmp[kind][k] || '')}" placeholder="${esc(ph || '')}" maxlength="${max}"></div>`;
+      const ta = (k, label, rows = 3) => `<div class="field"><label>${label}</label><textarea class="textarea" data-rt="${k}" rows="${rows}" maxlength="240">${esc(tmp[kind][k] || '')}</textarea></div>`;
+      const grp = (ic, t, body, sub) => `<div class="rt-grp"><div class="rt-grp-h"><i class="fa-solid ${ic}"></i> ${t}</div>${sub ? `<p class="rt-sub">${sub}</p>` : ''}${body}</div>`;
+      const waSel = () => { const T = tmp[kind]; const st = S(); const cur = T.waSrc || (T.showStorePhone === false ? 'off' : 'phone');
+        const opts = [['phone', 'Nomor telepon toko', st.phone || ''], ['whatsapp', 'Nomor WhatsApp toko', PR.fmtWa ? PR.fmtWa(st.whatsapp) : st.whatsapp || ''], ['custom', 'Nomor lain (ketik sendiri)', ''], ['off', 'Tidak ditampilkan', '']];
+        return `<div class="field"><label>Nomor WhatsApp di struk</label><select class="input" data-rt="waSrc">${opts.map(([v, l, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(l)}${n ? ' · ' + esc(n) : ''}</option>`).join('')}</select>
+          <input class="input" data-rt="waCustom" id="rtWaC" style="margin-top:8px" ${cur === 'custom' ? '' : 'hidden'} value="${esc(T.waCustom || '')}" placeholder="Contoh: 0812-3456-7890" maxlength="20" inputmode="tel">
+          <small class="muted">Nomor toko diambil dari <a class="link" href="${UI.url('admin/pengaturan')}">Pengaturan → Profil toko</a>.</small></div>`; };
+      const form = () => {
+        const st = S();
+        const atas = grp('fa-store', 'Bagian atas (kop)', inp('title', 'Judul struk <span class="opt">(opsional)</span>', kind === 'rent' ? 'Contoh: STRUK SEWA' : kind === 'sale' ? 'Contoh: STRUK PEMBELIAN' : 'Contoh: LAUNDRY OUTDOOR EQUIPMENT')
+          + tg('showAddress', 'Alamat toko', esc(st.address || '')) + tg('showHours', 'Jam buka toko', esc(st.hours || ''), false)
+          + waSel()
+          + inp('headNote', 'Catatan di kop <span class="opt">(opsional)</span>', 'Contoh: Sewa & jual alat outdoor', 60), `Nama toko dicetak otomatis dari <a class="link" href="${UI.url('admin/pengaturan')}">Profil toko</a>.`);
+        const tengah = `<div class="rt-auto"><i class="fa-solid fa-gears"></i><div><b>Bagian tengah otomatis dari sistem</b><small>No. nota, tanggal, kasir, customer &amp; No. WA${kind === 'rent' ? ', tanggal sewa, lama sewa, batas kembali' : kind === 'laundry' ? ', estimasi selesai' : ''}, rincian barang &amp; harga, total, pembayaran, dan cap ${kind === 'rent' ? 'DP / LUNAS / BELUM BAYAR' : kind === 'laundry' ? 'LUNAS / BELUM LUNAS' : 'LUNAS'}.${kind === 'sale' ? ' Struk pembelian hanya bisa dicetak bila sudah lunas.' : ''}</small></div></div>`;
+        const val = (v) => (v ? esc(v) : '<span style="color:var(--red,#c0392b)">Belum diisi di Profil toko</span>');
+        const socs = DB.socials(st);
+        const socTg = (x) => { const on = PR.socOn ? PR.socOn(tmp[kind], x.type) : x.type === 'instagram';
+          return `<label class="rt-tg"><input type="checkbox" data-soc="${x.type}" ${on ? 'checked' : ''}><span class="vx-sw" aria-hidden="true"></span><span><b><i class="${x.icon}" style="width:16px;opacity:.75"></i> ${esc(x.label)}</b><small>${esc(x.text)}</small></span></label>`; };
+        const medsos = grp('fa-hashtag', 'Medsos & kontak di bagian bawah', (socs.length ? socs.map(socTg).join('') : '<p class="muted" style="font-size:13px;margin:0 0 6px">Belum ada medsos di Profil toko.</p>')
+          + tg('showEmail', 'Email', val(st.email), false)
+          + `<a class="btn btn-light btn-xs" style="margin-top:10px" href="${UI.url('admin/pengaturan')}"><i class="fa-solid fa-plus"></i> Tambah / ubah medsos di Profil toko</a>`,
+          'Nyalakan yang mau dicetak. Daftar medsos, username, dan email diatur di Pengaturan → Profil toko.');
+        const extra = kind === 'rent' ? tg('showTerms', 'Ketentuan sewa', 'Diambil dari <a class="link" href="?s=ketentuan">Halaman Ketentuan</a>', false) + tg('showSign', 'Kolom tanda tangan', 'Penyewa & petugas', false)
+          : kind === 'laundry' ? tg('showTerms', 'Ketentuan laundry', 'Diatur di <a class="link" href="?s=layanan">Laundry &amp; Jasa Tenda</a>') + tg('showSign', 'Kolom tanggal ambil & paraf pelanggan') : '';
+        const bawah = grp('fa-align-center', 'Bagian bawah', ta('footer', 'Pesan penutup') + inp('thanks', 'Ucapan <span class="opt">(kosongkan untuk menyembunyikan)</span>', 'Terima kasih!', 40) + extra);
+        return atas + tengah + bawah + medsos;
+      };
+      /* Data contoh untuk pratinjau (tidak disimpan) */
+      const sample = () => {
+        const now = D.nowStamp(), t0 = D.today(), me = (DB.session() || {}).name || 'Kasir';
+        if (kind === 'laundry') {
+          const items = [{ name: 'Sleeping bag', qty: 1, price: 25000 }, { name: 'Tenda 2 orang', qty: 1, price: 35000 }];
+          return { no: 'DRY/012/XII/2026', createdAt: now, estDone: D.addDays(t0, Ann.Laundry.days()), by: me, customer: { name: 'Mas Andi', phone: '081234567890' }, items, notes: '', status: 'diterima',
+            payments: pv.laundry === 'lunas' ? [{ at: now, amount: 60000, via: 'Kasir · QRIS' }] : [] };
+        }
+        if (kind === 'sale') return { no: 'ODR/007/XII/2026', createdAt: now, kasir: { by: me, method: 'QRIS' }, customer: { name: 'Pak Budi', phone: '081234567890' },
+          items: [{ name: 'Gas Hi-Cook 230 g', qty: 2, price: 25000 }], subtotal: 50000, total: 50000, paymentStatus: 'paid', payments: [{ at: now, amount: 50000, type: 'Lunas' }] };
+        const items = [{ name: 'Tenda Dome 4P', qty: 1, pricePerDay: 35000 }, { name: 'Kursi Lipat', qty: 1, pricePerDay: 7500 }];
+        const x = { no: 'RNTL/023/XII/2026', createdAt: now, kasir: { by: me, method: 'Transfer / QRIS' }, customer: { name: 'Pak Ikun', phone: '089634696969' }, start: t0, end: D.addDays(t0, 2), days: 2, items };
+        x.subtotal = items.reduce((a, i) => a + Ann.Rules.lineUnit(i, 2) * i.qty, 0); x.total = x.subtotal;
+        const dp = Math.round(x.total * (+S().dpPercent || 50) / 100);
+        x.payments = pv.rent === 'lunas' ? [{ at: D.addDays(t0, -1) + 'T10:00:00', amount: dp, type: 'DP' }, { at: now, amount: x.total - dp, type: 'Pelunasan' }] : pv.rent === 'dp' ? [{ at: now, amount: dp, type: 'DP' }] : [];
+        return x;
+      };
+      const preview = () => {
+        const box = $('#ntPrev'); if (!box) return;
+        if (!window.Printer) { box.innerHTML = '<p class="muted">Pratinjau tidak tersedia.</p>'; return; }
+        try { const x = sample(); box.innerHTML = kind === 'laundry' ? Printer.laundryDoc(x, tmp.paper, { preview: true, tpl: tmp.laundry }) : Printer.rentSaleDoc(x, kind, tmp.paper, { preview: true, tpl: tmp[kind] }); }
+        catch (e) { box.innerHTML = `<p class="muted">Pratinjau gagal dimuat: ${esc(e.message || '')}</p>`; }
+      };
+      const pvSeg = () => (kind === 'rent' ? [['dp', 'Contoh DP'], ['lunas', 'Contoh lunas'], ['none', 'Belum bayar']] : kind === 'laundry' ? [['lunas', 'Contoh lunas'], ['unpaid', 'Belum lunas']] : [])
+        .map(([v, l]) => `<button type="button" data-pv="${v}" class="${pv[kind] === v ? 'on' : ''}">${l}</button>`).join('');
+      const draw = () => {
+        $('#cfgMain').innerHTML = head('Nota & Struk', 'Atur bagian atas & bawah struk: judul, alamat, nomor WhatsApp, medsos, dan pesan penutup. Isi transaksi di tengah struk otomatis dari sistem. Rental, pembelian, dan laundry diatur terpisah.') + `<div class="panel"><form id="ntf" novalidate>
+          <h4 class="cfg-sub" style="margin-top:0">Ukuran kertas struk</h4>
+          <div class="pk-opts nt-paper">${[[58, '58 mm', 'Printer thermal kecil (paling umum, kertas 57–58 mm).'], [80, '80 mm', 'Printer thermal besar (kertas 79–80 mm), tulisan lebih lega.']].map(([v, t, d]) => `<label class="pk-opt"><input type="radio" name="paper" value="${v}" ${+tmp.paper === v ? 'checked' : ''}><span><i class="fa-solid fa-receipt"></i><b>${t}</b><small>${d}</small></span></label>`).join('')}</div>
+          <p class="muted" style="font-size:12.5px;margin:8px 0 0"><i class="fa-solid fa-circle-info"></i> Ukuran ini dipakai semua tombol <b>Cetak struk</b>. Panjang kertas mengikuti isi struk secara otomatis. Di jendela cetak, pilih printer thermal dan atur <b>Margin: Tidak ada</b>.</p>
+          <h4 class="cfg-sub">Template struk</h4>
+          <div class="af-seg" id="ntKind" style="flex-wrap:wrap">${KINDS.map(([k, ic, l]) => `<button type="button" data-kind="${k}" class="${k === kind ? 'on' : ''}"><i class="fa-solid ${ic}"></i> ${l}</button>`).join('')}</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px;align-items:start;margin-top:6px">
+            <div id="ntForm">${form()}</div>
+            <div class="rt-pv-col"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><b style="font-size:13.5px">Pratinjau (${tmp.paper} mm)</b><div class="af-seg" id="ntPv" style="margin:0">${pvSeg()}</div></div>
+              <div id="ntPrev" style="background:var(--g50, #f4f6f2);border-radius:12px;padding:16px;max-height:calc(100vh - 190px);min-height:420px;overflow:auto"></div>
+              <small class="muted" style="display:block;margin-top:6px">Data di pratinjau hanya contoh. Pratinjau berubah langsung saat isian diubah, tapi baru berlaku setelah disimpan.</small></div>
+          </div>
+        </form></div>
+        ${saveBar('saveNt')}`;
+        preview();
+        const F = $('#ntf');
+        const onEdit = (e) => {
+          const t = e.target;
+          if (t.name === 'paper') { tmp.paper = +t.value; draw(); return; }
+          if (t.dataset.soc) { tmp[kind].socShow = Object.assign({}, tmp[kind].socShow || {}, { [t.dataset.soc]: t.checked }); preview(); return; }
+          const k = t.dataset.rt; if (!k) return;
+          tmp[kind][k] = t.type === 'checkbox' ? t.checked : t.value;
+          if (k === 'waSrc') { const c = $('#rtWaC'); if (c) { c.hidden = t.value !== 'custom'; if (!c.hidden) c.focus(); } }
+          preview();
+        };
+        F.addEventListener('input', onEdit); F.addEventListener('change', (e) => { if (['checkbox', 'radio', 'select-one'].includes(e.target.type)) onEdit(e); });
+        F.addEventListener('click', (e) => {
+          const kb = e.target.closest('[data-kind]'); if (kb) { kind = kb.dataset.kind; draw(); return; }
+          const pb = e.target.closest('[data-pv]'); if (pb) { pv[kind] = pb.dataset.pv; $$('#ntPv [data-pv]').forEach((b) => b.classList.toggle('on', b === pb)); preview(); }
+        });
+        $('#saveNt').addEventListener('click', () => {
+          const KEYS = ['title', 'showAddress', 'showHours', 'waSrc', 'waCustom', 'headNote', 'socShow', 'showIg', 'showTiktok', 'showEmail', 'footer', 'thanks', 'showTerms', 'showSign'];
+          const bad = ['rent', 'sale', 'laundry'].find((k) => tmp[k].waSrc === 'custom' && !String(tmp[k].waCustom || '').replace(/\D/g, ''));
+          if (bad) { kind = bad; draw(); toast('Isi nomor WhatsApp lain untuk struk, atau pilih nomor dari Profil toko.', 'err'); return; }
+          const R = {}; ['rent', 'sale', 'laundry'].forEach((k) => { const T = tmp[k]; const o = {}; KEYS.forEach((f) => { if (T[f] === undefined) return; o[f] = typeof T[f] === 'string' ? T[f].trim() : T[f]; });
+            if (o.waSrc == null) o.waSrc = T.showStorePhone === false ? 'off' : 'phone'; R[k] = o; });
+          const next = Object.assign({}, S(), { receipt: { paper: tmp.paper, rent: R.rent, sale: R.sale, laundry: R.laundry } });
+          /* Histori: sebutkan bagian yang berubah (kertas / template rental / pembelian / laundry) */
+          const old = DB.receiptCfg(); const NM = { rent: 'rental', sale: 'pembelian', laundry: 'laundry' };
+          const sig = (T, k) => JSON.stringify([PR.tplText ? PR.tplText(k, T) : '', T.socShow || {}, T.footer, T.thanks, T.title, T.headNote, T.waSrc === 'custom' ? T.waCustom : '']);
+          const parts = [...(old.paper !== tmp.paper ? [`kertas ${old.paper} → ${tmp.paper} mm`] : []), ...['rent', 'sale', 'laundry'].filter((k) => sig(old[k], k) !== sig(R[k], k)).map((k) => 'template ' + NM[k])];
+          if (!parts.length) { toast('Tidak ada perubahan.'); return; }
+          ntKind = kind;
+          /* Histori: tiap isian yang berubah dicatat per jenis struk (mis. "Struk rental · Nomor WA: Telepon toko → 0812…") */
+          const WAL = { phone: 'Telepon toko', whatsapp: 'WhatsApp toko', custom: 'Nomor lain', off: 'Tidak ditampilkan' };
+          const onoff = (v) => (v ? 'Tampil' : 'Tidak tampil');
+          const FL = [['title', 'Judul'], ['showAddress', 'Alamat toko', onoff, true], ['showHours', 'Jam buka', onoff, false], ['headNote', 'Catatan kop'], ['footer', 'Pesan penutup'], ['thanks', 'Ucapan'], ['showEmail', 'Email', onoff, false], ['showTerms', 'Ketentuan', onoff, null], ['showSign', 'Tanda tangan', onoff, null]];
+          const det = []; if (old.paper !== tmp.paper) det.push({ field: 'Ukuran kertas', from: old.paper + ' mm', to: tmp.paper + ' mm' });
+          ['rent', 'sale', 'laundry'].forEach((k) => { const a = old[k], b2 = R[k]; const P0 = `Struk ${NM[k]} · `;
+            const wa = (T) => { const c = T.waSrc || (T.showStorePhone === false ? 'off' : 'phone'); return c === 'custom' ? 'Nomor lain: ' + (T.waCustom || '') : WAL[c]; };
+            if (wa(a) !== wa(b2)) det.push({ field: P0 + 'Nomor WA', from: wa(a), to: wa(b2) });
+            FL.forEach(([f, l, fm, dv]) => { const g = (T) => (T[f] == null && dv !== undefined ? (dv === null ? k === 'laundry' : dv) : T[f]); const x = g(a), y = g(b2);
+              if (String(x ?? '') !== String(y ?? '')) det.push({ field: P0 + l, from: fm ? fm(x) : String(x || '(kosong)'), to: fm ? fm(y) : String(y || '(kosong)') }); });
+            DB.socials(S()).forEach((x) => { const on1 = PR.socOn ? PR.socOn(a, x.type) : false, on2 = PR.socOn ? PR.socOn(b2, x.type) : false; if (on1 !== on2) det.push({ field: P0 + x.label, from: onoff(on1), to: onoff(on2) }); });
+          });
+          DB.set('settings', next); DB.audit({ type: 'konfigurasi', action: 'Mengubah nota & struk: ' + parts.join(', '), changes: det }); toast('Konfigurasi disimpan.'); draw();
+        });
+      };
+      draw();
     },
     /* ---------- Tampilan beranda: Produk Rental Terlaris ---------- */
     beranda() {
@@ -659,7 +888,124 @@
     });
   }
 
-  function attrForm(a) {
+  /* ---------- Varian barang: dikumpulkan otomatis dari data barang + daftar saran ----------
+     Kelompok = nama varian (label) yang sama persis, mis. "Warna", "Ukuran pakaian". Satu barang bisa punya 2 sumbu (label & label2). */
+  const vNorm = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const ACTIVE_BK = ['menunggu_pembayaran', 'menunggu_konfirmasi', 'dikonfirmasi', 'disewa'];
+  const bookedSize = (pid, size) => DB.bookings().filter((b) => ACTIVE_BK.includes(b.status)).some((b) => (b.items || []).some((it) => (it.components || [{ productId: it.refId, size: it.size }]).some((c) => c.productId === pid && c.size === size)));
+  function variantGroups() {
+    const M = new Map();
+    const grp = (label) => { const k = vNorm(label); if (!M.has(k)) M.set(k, { key: k, name: String(label).trim(), attr: null, vals: new Map(), prods: [], cats: new Set() }); return M.get(k); };
+    productsRaw().forEach((p) => {
+      if (!DB.hasVariant(p)) return;
+      const V = p.variant; const axes = [[V.label, 0], ...(V.label2 ? [[V.label2, 1]] : [])];
+      axes.forEach(([lbl, ax]) => {
+        if (!lbl) return; const g = grp(lbl); g.prods.push({ p, ax }); g.cats.add(p.cat);
+        [...new Set(V.options.map((o) => String(DB.vParts(p, o.name)[ax] || '')))].filter(Boolean).forEach((v) => {
+          const vk = vNorm(v); if (!g.vals.has(vk)) g.vals.set(vk, { v, prods: [], cats: new Set() });
+          const e = g.vals.get(vk); if (!e.prods.includes(p)) e.prods.push(p); e.cats.add(p.cat);
+        });
+      });
+    });
+    DB.attributes(true).filter((a) => a.variant && a.type === 'pilihan').forEach((a) => {
+      const g = grp(a.name); g.attr = a; g.name = a.name;
+      (a.values || []).forEach((v) => { const vk = vNorm(v); if (!g.vals.has(vk)) g.vals.set(vk, { v, prods: [], cats: new Set() }); g.vals.get(vk).sug = true; });
+    });
+    return [...M.values()].map((g) => Object.assign(g, { values: [...g.vals.values()], cats: [...g.cats] })).sort((a, b) => b.prods.length - a.prods.length || a.name.localeCompare(b.name));
+  }
+  /* Simpan daftar saran (atribut bertanda varian) untuk kelompok ini; dibuat bila belum ada */
+  function saveSuggest(g, values, msg) {
+    const all = DB.attributes(true); let a = g.attr && all.find((x) => x.id === g.attr.id);
+    if (!a) { a = { id: 'at-' + Date.now().toString(36), name: g.name, type: 'pilihan', values: [], variant: true, cats: [], required: false, active: true }; all.push(a); }
+    const old = (a.values || []).join(', '); a.values = values; a.cats = []; a.variant = true;
+    DB.saveConfig('attributes', all, msg, [{ field: `Saran ${g.name}`, from: old, to: values.join(', ') }]);
+  }
+  /* Ganti nama satu pilihan di semua barang (mis. "merah" → "Merah"). Ikut: nama opsi, stok, harga, foto varian, unit fisik. */
+  function renameValue(g, from, to) {
+    const blocks = [], targets = [];
+    g.prods.forEach(({ p, ax }) => {
+      const opts = p.variant.options.filter((o) => vNorm(DB.vParts(p, o.name)[ax]) === vNorm(from)); if (!opts.length) return;
+      if (p.variant.options.some((o) => vNorm(DB.vParts(p, o.name)[ax]) === vNorm(to)) && vNorm(from) !== vNorm(to)) { blocks.push(`${p.name} sudah punya pilihan "${to}"`); return; }
+      if (opts.some((o) => bookedSize(p.id, o.name))) { blocks.push(`${p.name} sedang dipakai booking aktif`); return; }
+      targets.push({ p, ax });
+    });
+    if (blocks.length) return { ok: false, msg: blocks.slice(0, 3).join('; ') + (blocks.length > 3 ? `, dan ${blocks.length - 3} lainnya` : '') };
+    targets.forEach(({ p: p0, ax }) => {
+      const p = JSON.parse(JSON.stringify(DB.get('products').find((x) => x.id === p0.id))); const two = !!p.variant.label2; const map = {};
+      p.variant.options.forEach((o) => { const parts = DB.vParts(p, o.name).map(String); if (vNorm(parts[ax]) !== vNorm(from)) return;
+        parts[ax] = to; const nn = two ? `${parts[0]}${DB.VSEP}${parts[1]}` : parts[0]; map[o.name] = nn; o.name = nn; if (two) { o.v1 = parts[0]; o.v2 = parts[1]; } });
+      if (ax === (+p.variant.imgAxis === 2 ? 1 : 0) && p.variant.imgs) Object.keys(p.variant.imgs).forEach((k) => { if (vNorm(k) === vNorm(from)) { const v = p.variant.imgs[k]; delete p.variant.imgs[k]; p.variant.imgs[to] = v; } });
+      (p.units || []).forEach((u) => { if (map[u.size]) u.size = map[u.size]; });
+      DB.saveProduct(p);
+    });
+    if (g.attr) { const vals = (g.attr.values || []).map((v) => (vNorm(v) === vNorm(from) ? to : v)); saveSuggest(g, [...new Set(vals)], `Mengganti pilihan varian ${g.name}: "${from}" → "${to}"`); }
+    DB.audit({ type: 'barang', action: `Mengganti nama pilihan varian ${g.name}: "${from}" → "${to}" di ${targets.length} barang`, changes: [{ field: g.name, from, to }] });
+    return { ok: true, n: targets.length };
+  }
+  function renameGroup(g, to) {
+    g.prods.forEach(({ p: p0, ax }) => { const p = JSON.parse(JSON.stringify(DB.get('products').find((x) => x.id === p0.id))); if (ax === 0) p.variant.label = to; else p.variant.label2 = to; DB.saveProduct(p); });
+    if (g.attr) { const all = DB.attributes(true); const a = all.find((x) => x.id === g.attr.id); if (a) { const old = a.name; a.name = to; DB.saveConfig('attributes', all, `Mengganti nama varian "${old}" → "${to}"`, [{ field: 'Nama', from: old, to }]); } }
+    DB.audit({ type: 'barang', action: `Mengganti nama jenis varian "${g.name}" → "${to}" di ${g.prods.length} barang`, changes: [{ field: 'Jenis varian', from: g.name, to }] });
+  }
+  function vgNew() {
+    const m = modal({ title: 'Tambah jenis varian', body: `<p class="muted" style="margin:0 0 10px;font-size:13px">Jenis varian baru jadi <b>daftar saran</b> di form barang (tombol isi cepat). Varian juga bisa langsung diketik di form barang tanpa lewat sini.</p>
+      <div class="field"><label>Nama jenis varian</label><input class="input" id="vgN" placeholder="Contoh: Warna, Ukuran pakaian, Model" maxlength="30"></div>
+      <div class="field"><label>Pilihan <span class="opt">(pisahkan dengan koma)</span></label><input class="input" id="vgV" placeholder="Contoh: Hitam, Navy, Hijau Army"></div>`,
+      foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="vgOk"><i class="fa-solid fa-floppy-disk"></i> Simpan</button>' });
+    m.$('#vgOk').addEventListener('click', () => {
+      const n = m.$('#vgN').value.trim().replace(/\s+/g, ' '); const vals = [...new Set(m.$('#vgV').value.split(',').map((x) => x.trim().replace(/\//g, '-')).filter(Boolean))];
+      if (n.length < 2) { toast('Isi nama jenis varian.', 'err'); return; }
+      const g0 = variantGroups().find((g) => g.key === vNorm(n));
+      if (g0 && g0.attr) { toast(`Jenis varian "${g0.name}" sudah ada. Buka Detail untuk menambah pilihan.`, 'err'); return; }
+      saveSuggest(g0 || { name: n, attr: null }, vals, `Menambahkan jenis varian "${n}"`); m.close(); toast('Jenis varian ditambahkan.'); R.atribut();
+    });
+  }
+  function vgDetail(key) {
+    const g = variantGroups().find((x) => x.key === key); if (!g) { R.atribut(); return; }
+    const sugSet = new Set((g.attr ? g.attr.values : []).map(vNorm));
+    const m = modal({ title: `Varian · ${esc(g.name)}`, size: 'lg', body: `
+      <div class="vg-head"><div><small class="muted">Nama jenis varian</small><div class="vg-name"><b>${esc(g.name)}</b><button type="button" class="btn btn-light btn-xs" id="vgRen"><i class="fa-solid fa-pen"></i> Ubah nama</button></div></div>
+        <div class="vg-stats"><span><b>${g.values.length}</b> pilihan</span><span><b>${g.prods.length}</b> barang</span><span><b>${g.cats.length}</b> kategori</span></div></div>
+      <h4 class="cfg-sub">Pilihan</h4>
+      <div class="table-wrap"><table class="table"><thead><tr><th>Pilihan</th><th>Dipakai</th><th>Saran di form</th><th class="num">Aksi</th></tr></thead><tbody>
+        ${g.values.map((v) => `<tr><td><b>${esc(v.v)}</b></td><td>${v.prods.length ? `${v.prods.length} barang <small>${[...v.cats].map((c) => esc(catName(c))).join(', ')}</small>` : '<span class="muted">Belum dipakai</span>'}</td>
+          <td><label class="chk-line" style="margin:0"><input type="checkbox" data-sug="${esc(v.v)}" ${sugSet.has(vNorm(v.v)) ? 'checked' : ''}> <span style="font-size:13px">Tampilkan</span></label></td>
+          <td class="num"><div class="acts"><button class="btn btn-light btn-xs" data-vren="${esc(v.v)}"><i class="fa-solid fa-pen"></i> Ubah nama</button><button class="btn btn-light btn-xs" data-vdelv="${esc(v.v)}" style="color:#b42318"><i class="fa-solid fa-trash-can"></i></button></div></td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="var2-add" style="margin-top:10px"><input class="input" id="vgAdd" placeholder="Tambah pilihan ke saran, mis. Navy" maxlength="30"><button type="button" class="btn btn-light btn-xs" id="vgAddB"><i class="fa-solid fa-plus"></i> Tambah</button></div>
+      <h4 class="cfg-sub">Dipakai di kategori</h4>
+      <div class="chips">${g.cats.length ? g.cats.map((c) => `<span>${esc(catName(c))} <b>${g.prods.filter((x) => x.p.cat === c).length}</b></span>`).join('') : '<span class="none">Belum dipakai barang</span>'}</div>
+      <h4 class="cfg-sub">Barang yang memakai</h4>
+      ${g.prods.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Barang</th><th>Kategori</th><th>Pilihan</th><th class="num"></th></tr></thead><tbody>
+        ${g.prods.map(({ p, ax }) => `<tr><td><div class="prod"><img src="${asset(p.img)}" alt="" loading="lazy"><div><strong>${esc(p.name)}</strong><small>${p.rent ? 'Barang sewa' : 'Barang jual'}${p.active === false ? ' · nonaktif' : ''}</small></div></div></td><td>${esc(catName(p.cat))}</td>
+          <td style="max-width:240px"><div class="chips">${[...new Set(p.variant.options.map((o) => String(DB.vParts(p, o.name)[ax] || '')))].filter(Boolean).map((v) => `<span>${esc(v)}</span>`).join('')}</div></td>
+          <td class="num"><a class="btn btn-light btn-xs" href="${UI.url('admin/barang?edit=' + encodeURIComponent(p.id) + (p.rent ? '' : '&jenis=jual'))}"><i class="fa-solid fa-pen"></i> Edit barang</a></td></tr>`).join('')}
+      </tbody></table></div>` : '<p class="muted">Belum ada barang yang memakai varian ini.</p>'}
+      ${!g.prods.length && g.attr ? `<div style="margin-top:14px"><button class="btn btn-light btn-sm" id="vgDel" style="color:#b42318"><i class="fa-solid fa-trash-can"></i> Hapus jenis varian ini</button></div>` : ''}`,
+      foot: '<button class="btn btn-light" data-close>Tutup</button>' });
+    const reopen = () => { m.close(); setTimeout(() => { R.atribut(); vgDetail(variantGroups().some((x) => x.key === key) ? key : vNorm(g.name)); }, 240); };
+    const ask = (title, value) => new Promise((res) => { const q = modal({ title, body: `<div class="field"><input class="input" id="askV" value="${esc(value)}" maxlength="30"></div>`, foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="askOk">Simpan</button>' });
+      const done = () => { const v = q.$('#askV').value.trim().replace(/\s+/g, ' ').replace(/\//g, '-'); q.close(); res(v); };
+      q.$('#askOk').addEventListener('click', done); q.$('#askV').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } }); q.el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) res(null); }); setTimeout(() => q.$('#askV').select(), 50); });
+    m.$('#vgRen').addEventListener('click', async () => { const to = await ask(`Ubah nama jenis varian "${g.name}"`, g.name); if (!to || to === g.name) return; if (to.length < 2) { toast('Nama terlalu pendek.', 'err'); return; }
+      renameGroup(g, to); toast(`Nama varian diganti di ${g.prods.length} barang.`); m.close(); setTimeout(() => { R.atribut(); vgDetail(vNorm(to)); }, 240); });
+    m.el.addEventListener('change', (e) => { const c = e.target.closest('[data-sug]'); if (!c) return; const v = c.dataset.sug; const cur = (g.attr ? g.attr.values : []).filter((x) => vNorm(x) !== vNorm(v));
+      saveSuggest(g, c.checked ? [...cur, v] : cur, `${c.checked ? 'Menambah' : 'Mengeluarkan'} "${v}" ${c.checked ? 'ke' : 'dari'} saran varian ${g.name}`); g.attr = DB.attributes(true).find((x) => x.variant && vNorm(x.name) === key) || g.attr; toast(c.checked ? `"${v}" tampil sebagai saran.` : `"${v}" dikeluarkan dari saran.`); });
+    m.el.addEventListener('click', async (e) => {
+      const rn = e.target.closest('[data-vren]'); if (rn) { const from = rn.dataset.vren; const to = await ask(`Ubah nama pilihan "${from}"`, from); if (!to || to === from) return;
+        const r = renameValue(g, from, to); if (!r.ok) { toast('Tidak bisa diganti: ' + r.msg + '.', 'err'); return; } toast(`"${from}" diganti jadi "${to}" di ${r.n} barang.`); reopen(); return; }
+      const dv = e.target.closest('[data-vdelv]'); if (dv) { const v = g.values.find((x) => x.v === dv.dataset.vdelv);
+        if (v.prods.length) { toast(`"${v.v}" masih dipakai: ${v.prods.slice(0, 3).map((p) => p.name).join(', ')}${v.prods.length > 3 ? ` dan ${v.prods.length - 3} lainnya` : ''}. Hapus pilihan ini dari barang-barang tersebut lewat Edit barang dulu.`, 'err'); return; }
+        if (!(await confirmBox({ title: `Hapus "${v.v}"?`, text: 'Pilihan ini dikeluarkan dari daftar saran varian.', ok: 'Hapus', danger: true }))) return;
+        saveSuggest(g, (g.attr ? g.attr.values : []).filter((x) => vNorm(x) !== vNorm(v.v)), `Menghapus pilihan "${v.v}" dari varian ${g.name}`); toast('Pilihan dihapus.'); reopen(); return; }
+      if (e.target.closest('#vgAddB')) { const vals = m.$('#vgAdd').value.split(',').map((x) => x.trim().replace(/\//g, '-')).filter(Boolean); if (!vals.length) return;
+        const cur = g.attr ? [...g.attr.values] : []; vals.forEach((v) => { if (!cur.some((x) => vNorm(x) === vNorm(v))) cur.push(v); }); saveSuggest(g, cur, `Menambah saran varian ${g.name}: ${vals.join(', ')}`); toast('Ditambahkan ke saran.'); reopen(); return; }
+      if (e.target.closest('#vgDel')) { if (!(await confirmBox({ title: `Hapus jenis varian "${g.name}"?`, text: 'Daftar saran ini dihapus. Tidak ada barang yang memakainya.', ok: 'Hapus', danger: true }))) return;
+        const all = DB.attributes(true).filter((x) => x.id !== g.attr.id); DB.saveConfig('attributes', all, `Menghapus jenis varian "${g.name}"`, [{ field: 'Varian', from: g.name, to: '' }]); m.close(); toast('Jenis varian dihapus.'); R.atribut(); }
+    });
+    m.$('#vgAdd').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); m.$('#vgAddB').click(); } });
+  }
+  function attrForm(a, opts = {}) {
     const isNew = !a; a = a ? JSON.parse(JSON.stringify(a)) : { id: '', name: '', type: 'pilihan', values: [], variant: false, cats: [], required: false, active: true };
     const P = productsRaw(); const cats = DB.categories(true);
     /* Nilai yang dipakai barang (tidak boleh dikeluarkan). Varian 2 sumbu: nilai sumbu-1 / sumbu-2 diambil dari "M / Hitam" lewat DB.vParts */
@@ -671,7 +1017,7 @@
        "Wajib diisi staff" mengikuti jawaban nomor 3 (stok terpisah → wajib). */
     const legacy = !isNew && a.type && a.type !== 'pilihan';
     const allCats = !(a.cats || []).length;
-    const m = modal({ title: isNew ? 'Tambah atribut barang' : `Edit atribut · ${esc(a.name)}`, size: 'lg', body: `<form id="af" novalidate class="af-steps">
+    const m = modal({ title: isNew ? 'Tambah atribut info' : `Edit atribut · ${esc(a.name)}`, size: 'lg', body: `<form id="af" novalidate class="af-steps">
       <div class="af-q"><div class="af-b"><b>1. Nama atribut & pilihannya</b>
         <div class="field"><input class="input" name="aname" value="${esc(a.name)}" placeholder="Contoh: Ukuran sepatu"></div>
         ${legacy ? `<p class="muted" style="font-size:12.5px">Atribut ini bertipe <b>${esc(TYPE_LABEL[a.type] || a.type)}</b> (diisi bebas per barang) dan tetap berlaku seperti sebelumnya.</p>` : `<div class="field" id="valF"><div class="tag-input" id="tags"></div><input class="input" id="tagIn" placeholder="Ketik pilihan lalu tekan Enter, contoh: 39, 40, 41"><span class="hint">Pilihan yang sudah dipakai barang tidak bisa dihapus.</span></div>`}
@@ -680,7 +1026,7 @@
         <div class="af-seg" id="catMode"><button type="button" data-cm="all" class="${allCats ? 'on' : ''}">Semua kategori</button><button type="button" data-cm="some" class="${allCats ? '' : 'on'}">Kategori tertentu</button></div>
         <div class="cat-checks" id="catBox" ${allCats ? 'hidden' : ''}>${cats.map((c) => `<label><input type="checkbox" value="${c.id}" ${(a.cats || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
       </div></div>
-      ${legacy ? '' : `<div class="af-q"><div class="af-b"><b>3. Apakah stoknya dihitung terpisah untuk setiap pilihan?</b>
+      ${legacy || !a.variant ? '' : `<div class="af-q"><div class="af-b"><b>3. Apakah stoknya dihitung terpisah untuk setiap pilihan?</b>
         <div class="pk-opts">
           <label class="pk-opt"><input type="radio" name="avariant" value="1" ${a.variant ? 'checked' : ''}><span><i class="fa-solid fa-layer-group"></i><b>Ya, stok terpisah</b><small>Contoh: sepatu 40 dan 41 stoknya beda. Customer wajib memilih, staff wajib mengisi stok tiap pilihan.</small></span></label>
           <label class="pk-opt"><input type="radio" name="avariant" value="0" ${a.variant ? '' : 'checked'}><span><i class="fa-solid fa-tag"></i><b>Tidak, hanya keterangan</b><small>Contoh: tipe tenda single / double layer. Tampil di halaman produk saja.</small></span></label>
@@ -706,7 +1052,7 @@
       if (!legacy && !a.values.length) { toast('Isi minimal satu pilihan (ketik lalu Enter).', 'err'); m.$('#tagIn').focus(); return; }
       const pickedCats = catAll ? [] : m.$$('.cat-checks input:checked').map((x) => x.value);
       if (!catAll && !pickedCats.length) { toast('Pilih minimal satu kategori, atau pilih "Semua kategori".', 'err'); return; }
-      const isVar = !legacy && (F.querySelector('input[name="avariant"]:checked') || {}).value === '1';
+      const isVar = !legacy && !!F.querySelector('input[name="avariant"]') && (F.querySelector('input[name="avariant"]:checked') || {}).value === '1'; /* atribut info: tanpa pertanyaan varian */
       const next = Object.assign({}, a, { id: a.id || 'at-' + Date.now().toString(36), name: E.aname.value.trim(), type: legacy ? a.type : 'pilihan', values: legacy ? [] : a.values,
         cats: pickedCats, variant: isVar, required: legacy ? !!a.required : isVar });
       const all = DB.attributes(true); const i = all.findIndex((x) => x.id === next.id); const old = i >= 0 ? all[i] : null;

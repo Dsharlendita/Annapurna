@@ -4,7 +4,7 @@
 @section('menu', 'barang')
 
 @section('content')
-  <p class="page-sub">Kelola barang sewa & barang jual (dua stok terpisah): harga, stok, foto, dan kategori. Data tidak dihapus — barang yang sudah tidak dipakai cukup dinonaktifkan agar riwayatnya tetap tersimpan.</p>
+  <p class="page-sub">Harga, stok, foto, dan varian barang sewa & barang jual.</p>
   <div class="tabs" id="tabs">
     <button class="tab active" data-tab="sewa"><i class="fa-solid fa-campground"></i> Barang Sewa <span class="cnt" id="cS">0</span></button>
     <button class="tab" data-tab="jual"><i class="fa-solid fa-bag-shopping"></i> Barang Jual <span class="cnt" id="cJ">0</span></button>

@@ -5,7 +5,7 @@
   $('#cInfo').innerHTML = [
     ['fa-brands fa-whatsapp', 'WhatsApp', `<a href="${waLink()}" target="_blank" rel="noopener">${esc(st.phone)}</a>`],
     ['fa-solid fa-envelope', 'Email', `<a href="mailto:${st.email}">${esc(st.email)}</a>`],
-    ['fa-brands fa-instagram', 'Instagram', `<a href="https://instagram.com/${st.instagram.replace('@', '')}" target="_blank" rel="noopener">${esc(st.instagram)}</a>`],
+    ...Ann.DB.socials(st).map((x) => [x.icon, x.label, x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.text)}</a>` : esc(x.text)]),
     ['fa-solid fa-location-dot', 'Alamat', esc(st.address)],
     ['fa-regular fa-clock', 'Jam buka', esc(st.hours)],
   ].map(([i, l, v]) => `<div class="c-item"><span class="ic"><i class="${i}"></i></span><div><small>${l}</small><strong style="font-weight:600">${v}</strong></div></div>`).join('');

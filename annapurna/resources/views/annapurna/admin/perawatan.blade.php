@@ -4,7 +4,7 @@
 @section('menu', 'perawatan')
 
 @section('content')
-  <p class="page-sub">Semua unit yang belum bisa disewa karena perlu dicuci atau sedang diperbaiki, plus pengingat perawatan berkala. Selesaikan dari sini agar stok kembali tersedia.</p>
+  <p class="page-sub">Unit yang perlu dicuci atau diperbaiki. Selesaikan di sini agar bisa disewa lagi.</p>
   <div class="care-explain" id="careExplain"></div>
   <div class="stat-grid cols-3" id="careStats"></div>
   <div id="careBody"></div>

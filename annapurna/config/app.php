@@ -4,7 +4,7 @@ return [
 
     'name' => env('APP_NAME', 'Laravel'),
     
-    'asset_version' => env('ASSET_VERSION', '20261215.1'),
+    'asset_version' => env('ASSET_VERSION', '20261218.8'),
 
     // Kata sandi awal Owner/Admin untuk db:seed di server online (lihat docs/DEPLOY.md). Lewat config supaya tetap terbaca saat config:cache.
     'seed_passwords' => [
@@ -18,7 +18,7 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
-    'timezone' => 'UTC',
+    'timezone' => env('APP_TIMEZONE', 'Asia/Jakarta'), // toko di Purwokerto (WIB)
 
     'locale' => env('APP_LOCALE', 'en'),
 

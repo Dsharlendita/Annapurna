@@ -4,7 +4,7 @@
 @section('menu', 'permintaan')
 
 @section('content')
-  <p class="page-sub">Tinjau permintaan ganti barang dari customer, catat ganti barang langsung di toko, dan proses pengembalian DP untuk booking yang dibatalkan.</p>
+  <p class="page-sub">Permintaan ganti barang, perpanjangan, dan pengembalian DP pembatalan.</p>
   <div class="notice green" style="margin-bottom:18px" id="policy"></div>
   <div class="tabs-bar"><div class="tabs" id="tabs">
     <button class="tab active" data-tab="change">Ganti Barang <span class="cnt" id="cC">0</span></button>

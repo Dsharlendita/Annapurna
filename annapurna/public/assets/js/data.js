@@ -383,7 +383,13 @@
       ],
     },
     /* Struk kasir: ukuran kertas printer thermal & pesan penutup */
-    receipt: { paper: 58, footerRent: 'Bawa struk ini & kartu identitas saat mengembalikan barang. Sewa bersih, kembali kotor? Biar kami yang membersihkan.', footerSale: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' }, // approve = minta persetujuan owner · auto = langsung · off = nonaktif
+    /* Template terpisah per jenis struk (rent = sewa/rental, sale = pembelian, laundry). Dibaca lewat DB.receiptCfg().
+       footerRent / footerSale = kunci lama, tetap dibaca bila template belum pernah disimpan. */
+    receipt: { paper: 58,
+      /* Yang diatur Owner hanya kop & bagian bawah. waSrc: phone | whatsapp | custom (waCustom) | off. Bagian tengah struk selalu dari sistem. */
+      rent: { title: '', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', showTerms: false, showSign: false, stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', footer: 'Bawa struk ini & kartu identitas saat mengembalikan barang. Sewa bersih, kembali kotor? Biar kami yang membersihkan.' },
+      sale: { title: '', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', stampLunas: 'LUNAS', footer: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' },
+      laundry: { title: 'LAUNDRY OUTDOOR EQUIPMENT', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', showTerms: true, showSign: true, stampLunas: 'LUNAS', stampUnpaid: 'BELUM LUNAS', footer: 'Simpan struk ini untuk pengambilan.' } }, // approve = minta persetujuan owner · auto = langsung · off = nonaktif
     /* ---------- Layanan tambahan ----------
        Tarif jasa tenda per unit (di luar ongkir). Ongkir antar/jemput tidak punya tarif tetap:
        dihitung sesuai jarak dan disepakati customer dengan admin lewat WhatsApp, lalu dicatat staff di kasir. */
@@ -558,6 +564,18 @@
   /* ---------- Template pesan WhatsApp (bisa diubah Owner di Konfigurasi → Template Pesan WhatsApp) ----------
      Kode {nama}, {no_nota}, … diganti otomatis dengan data transaksi. {rincian} = rincian otomatis (barang, total, denda, dll.).
      Staff tetap bisa mengedit isi pesan di jendela kirim sebelum WhatsApp dibuka. */
+  /* Platform medsos yang bisa ditambahkan Owner. at = tampilkan dengan @, url = tautan profil dari username (isian berupa link dipakai apa adanya) */
+  const SOC = {
+    instagram: { label: 'Instagram', icon: 'fa-brands fa-instagram', at: true, url: (u) => 'https://instagram.com/' + u, ph: '@annapurnaadv' },
+    tiktok: { label: 'TikTok', icon: 'fa-brands fa-tiktok', at: true, url: (u) => 'https://www.tiktok.com/@' + u, ph: '@annapurna_adv' },
+    facebook: { label: 'Facebook', icon: 'fa-brands fa-facebook', url: (u) => 'https://facebook.com/' + u, ph: 'annapurnaadventure' },
+    youtube: { label: 'YouTube', icon: 'fa-brands fa-youtube', at: true, url: (u) => 'https://youtube.com/@' + u, ph: '@annapurnaadventure' },
+    x: { label: 'X (Twitter)', icon: 'fa-brands fa-x-twitter', at: true, url: (u) => 'https://x.com/' + u, ph: '@annapurnaadv' },
+    threads: { label: 'Threads', icon: 'fa-brands fa-threads', at: true, url: (u) => 'https://www.threads.net/@' + u, ph: '@annapurnaadv' },
+    shopee: { label: 'Shopee', icon: 'fa-solid fa-bag-shopping', url: (u) => 'https://shopee.co.id/' + u, ph: 'annapurnaadventure' },
+    tokopedia: { label: 'Tokopedia', icon: 'fa-solid fa-store', url: (u) => 'https://www.tokopedia.com/' + u, ph: 'annapurnaadventure' },
+    link: { label: 'Link lain', icon: 'fa-solid fa-link', url: null, ph: 'https://…' },
+  };
   const WA_VARS = {
     nama: 'Nama customer', nama_depan: 'Nama depan customer', no_nota: 'Nomor nota / invoice', tanggal: 'Tanggal nota', rincian: 'Rincian otomatis (barang, total, status bayar)',
     total: 'Total', dibayar: 'Sudah dibayar', sisa: 'Sisa bayar', metode: 'Metode bayar', link_nota: 'Link nota digital', pengiriman: 'Info pengiriman (bila diantar)',
@@ -1226,7 +1244,9 @@
   const condRentable = (name) => { const c = condList().find((x) => x.name === name); return c ? c.rentable !== false : true; };
   const catActive = () => { const m = {}; read('categories', CATEGORIES).forEach((c) => { m[c.id] = c.active !== false; }); return m; };
   const isActiveProduct = (p, cm) => p.active !== false && (cm || catActive())[p.cat] !== false;
-  const diff = (a, b, fields) => fields.filter(([k]) => JSON.stringify(a[k] ?? '') !== JSON.stringify(b[k] ?? '')).map(([k, label, f]) => ({ field: label, from: f ? f(a[k]) : String(a[k] ?? ''), to: f ? f(b[k]) : String(b[k] ?? '') }));
+  /* Angka & teks yang sama (mis. 628… dari server berupa angka) tidak dianggap berubah */
+  const dnorm = (v) => (typeof v === 'number' ? String(v) : v ?? '');
+  const diff = (a, b, fields) => fields.filter(([k]) => JSON.stringify(dnorm(a[k])) !== JSON.stringify(dnorm(b[k]))).map(([k, label, f]) => ({ field: label, from: f ? f(a[k]) : String(a[k] ?? ''), to: f ? f(b[k]) : String(b[k] ?? '') }));
   const money = (v) => (v ? rupiah(v) : '—');
   const unit = (v) => `${v ?? 0} unit`;
   const yes = (v) => (v ? 'Ya' : 'Tidak');
@@ -1275,10 +1295,32 @@
       if (s) { write('session', s); DB.audit({ type: 'pengaturan', action: 'Menyetel ulang data demo' }); }
     },
     settings: () => Object.assign({}, SETTINGS, read('settings', SETTINGS)), // kunci baru (mis. howto, receipt) otomatis terisi nilai bawaan
+    /* Slide hero beranda (sama dengan app/Support/HeroSlides.php). Urutan & id tetap; nilai tersimpan ditimpakan ke bawaan. */
+    heroSlides() {
+      const D0 = [
+        { id: 'sewa', on: true, to: 'katalog', img: 'assets/img/hero.jpg', imgM: 'assets/img/hero-m.jpg', pos: 'center', eyebrow: 'Sewa Alat Camping', title: 'Jelajahi Alam, Lengkapi Petualanganmu', text: 'Tenda, carrier, sleeping bag, dan perlengkapan lain yang bersih & terawat. Sewa per malam dengan harga bersahabat.', cta: 'Lihat Katalog Sewa' },
+        { id: 'beli', on: true, to: 'belanja', img: 'assets/img/hero-slide-beli.jpg', imgM: 'assets/img/hero-slide-beli-m.jpg', pos: 'center', eyebrow: 'Belanja Perlengkapan', title: 'Perlengkapan Baru, Siap Kamu Miliki', text: 'Produk baru dan original untuk setiap pendakian, dari gas & cooking set sampai matras dan aksesoris.', cta: 'Belanja Sekarang' },
+        { id: 'laundry', on: true, to: 'laundry', img: 'assets/img/hero-slide-laundry.jpg', imgM: 'assets/img/hero-slide-laundry-m.jpg', pos: 'center', eyebrow: 'Laundry Outdoor', title: 'Kotor Habis Mendaki? Biar Kami Cuci', text: 'Tenda, sleeping bag, carrier, jaket, dan sepatu gunung dicuci bersih, kering, dan wangi.', cta: 'Lihat Layanan Laundry' },
+      ];
+      const saved = Array.isArray(DB.settings().heroSlides) ? DB.settings().heroSlides : [];
+      return D0.map((d) => { const s = saved.find((x) => x && x.id === d.id) || {}; const o = Object.assign({}, d); Object.keys(d).forEach((k) => { if (s[k] !== undefined && s[k] !== null && s[k] !== '' || (k !== 'img' && k !== 'imgM' && typeof s[k] === 'string')) o[k] = s[k]; }); if (o.img === 'assets/img/svc-laundry.jpg') o.img = d.img; /* gambar bawaan lama beresolusi rendah */ o.on = o.on !== false; return o; });
+    },
+    /* Template struk per jenis, selalu lengkap: nilai tersimpan ditimpakan ke bawaan. Pengaturan lama (footerRent/footerSale) ikut terbaca. */
+    receiptCfg() {
+      const base = SETTINGS.receipt; const r = DB.settings().receipt || {};
+      const pick = (k, legacy) => { const o = Object.assign({}, base[k], r[k] && typeof r[k] === 'object' ? r[k] : (legacy != null ? { footer: legacy } : {}));
+        if (r[k] && r[k].waSrc == null && r[k].showStorePhone === false) o.waSrc = 'off'; /* kunci lama */
+        ['stampLunas', 'stampDp', 'stampNone', 'stampUnpaid'].forEach((f) => { if (base[k][f]) o[f] = base[k][f]; }); /* tulisan cap status: dari sistem */
+        delete o.text; return o; };
+      return { paper: +r.paper === 80 ? 80 : 58, rent: pick('rent', r.footerRent), sale: pick('sale', r.footerSale), laundry: pick('laundry') };
+    },
     saveSettings(next) {
       const old = DB.settings();
-      const ch = diff(old, next, [['storeName', 'Nama toko'], ['hours', 'Jam operasional'], ['phone', 'Telepon'], ['whatsapp', 'WhatsApp'], ['email', 'Email toko'], ['instagram', 'Instagram'], ['address', 'Alamat'],
+      const ch = diff(old, next, [['storeName', 'Nama toko'], ['hours', 'Jam operasional'], ['phone', 'Telepon'], ['whatsapp', 'WhatsApp'], ['email', 'Email toko'], ['address', 'Alamat'],
         ['dpPercent', 'DP (%)'], ['cancelDays', 'Batas refund (H-)'], ['lateFeePercent', 'Denda telat (%)']]);
+      const socTxt = (st) => DB.socials(st).map((x) => `${x.label} ${x.text}`).join(', ') || '(kosong)';
+      if (socTxt(old) !== socTxt(next)) ch.push({ field: 'Media sosial', from: socTxt(old), to: socTxt(next) });
+      else if ((old.tiktok || '') !== (next.tiktok || '')) ch.push({ field: 'TikTok', from: old.tiktok || '', to: next.tiktok || '' });
       if (JSON.stringify(old.banks) !== JSON.stringify(next.banks)) ch.push({ field: 'Rekening pembayaran', from: old.banks.map((b) => `${b.bank} ${b.number}`).join(', '), to: next.banks.map((b) => `${b.bank} ${b.number}`).join(', ') });
       if (JSON.stringify(old.rentalTerms) !== JSON.stringify(next.rentalTerms)) ch.push({ field: 'Ketentuan rental', from: `${old.rentalTerms.length} poin`, to: `${next.rentalTerms.length} poin (diperbarui)` });
       if (JSON.stringify(old.cancelPolicy) !== JSON.stringify(next.cancelPolicy)) ch.push({ field: 'Kebijakan pembatalan', from: `${old.cancelPolicy.length} poin`, to: `${next.cancelPolicy.length} poin (diperbarui)` });
@@ -1305,6 +1347,9 @@
     hasVariant,
     variantName,
     isVar2, vParts, variantAxes, variantLabel, VSEP,
+    /* Harga jual per varian (barang jual bervarian seperti di marketplace). Tanpa varian / varian tanpa harga → harga barang. */
+    priceOf: (p, size) => { if (!p) return 0; if (hasVariant(p) && size) { const o = p.variant.options.find((x) => x.name === size); if (o && +o.price > 0) return +o.price; } return +p.price || 0; },
+    priceRange: (p) => { if (!p) return [0, 0]; const L = hasVariant(p) ? p.variant.options.map((o) => (+o.price > 0 ? +o.price : +p.price || 0)).filter((n) => n > 0) : []; return L.length ? [Math.min(...L), Math.max(...L)] : [+p.price || 0, +p.price || 0]; },
     sizeStock: (p, size) => { if (!hasVariant(p)) return p ? p.stock : 0; const o = p.variant.options.find((x) => x.name === size); return o ? o.stock : 0; },
     get COND_LIST() { return condList().map((c) => c.name); },
     conditions: condList,
@@ -1607,7 +1652,18 @@
     discReasons: () => { const st = DB.settings(); const L = Array.isArray(st.discReasons) && st.discReasons.length ? st.discReasons : (st.settleReasons || []).map((n) => ({ name: n, pct: /ulasan|google/i.test(n) ? (+st.reviewDiscPct || 10) : '' }));
       return L.filter((r) => r && String(r.name || '').trim()).map((r) => ({ name: String(r.name).trim(), pct: r.pct === '' || r.pct == null ? '' : Math.min(100, Math.max(0, +r.pct || 0)) })); },
     idTypes: () => { const L = DB.settings().idTypes; return (Array.isArray(L) && L.length ? L : SETTINGS.idTypes).filter(Boolean); },
-    /* ---------- Template pesan WhatsApp ---------- */
+    /* ---------- Media sosial toko (Pengaturan → Profil toko → + Tambah medsos) ----------
+       Disimpan sebagai settings.socials = [{ type, handle }]. Toko lama yang belum punya daftar ini memakai instagram & tiktok. */
+    SOC,
+    socials(st) {
+      st = st || DB.settings();
+      const L = Array.isArray(st.socials) ? st.socials : [['instagram', st.instagram], ['tiktok', st.tiktok]].filter(([, h]) => h).map(([type, handle]) => ({ type, handle }));
+      return L.filter((x) => x && SOC[x.type] && String(x.handle || '').trim()).map((x) => { const P = SOC[x.type]; const h = String(x.handle).trim();
+        const isUrl = /^https?:\/\//i.test(h); const bare = h.replace(/^@/, '');
+        return { type: x.type, label: P.label, icon: P.icon, handle: h, text: isUrl ? h.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '') : (P.at && !h.startsWith('@') ? '@' + h : h),
+          url: isUrl ? h : P.url ? P.url(bare) : '' }; });
+    },
+        /* ---------- Template pesan WhatsApp ---------- */
     WA_TPL, WA_VARS,
     waTpl(key) { const t = (DB.settings().waTemplates || {})[key]; const d = WA_TPL.find((x) => x.key === key); return typeof t === 'string' && t.trim() ? t : d ? d.def : ''; },
     waTplDefault: (key) => (WA_TPL.find((x) => x.key === key) || {}).def || '',
@@ -1637,12 +1693,14 @@
         ['stok', `Mengubah stok ${clean.name}`, [['stock', 'Stok', unit]]],
         ['kondisi', `Mengubah kondisi ${clean.name}`, [['cond', 'Kondisi']]],
         ['status', `${clean.active === false ? 'Menonaktifkan' : 'Mengaktifkan'} barang ${clean.name}`, [['active', 'Status', actv]]],
-        ['varian', `Mengubah ukuran / varian ${clean.name}`, [['variant', 'Ukuran & stok', (v) => (v && v.options && v.options.length ? `${v.label}: ` + v.options.map((o) => `${o.name} (${o.stock})`).join(', ') : 'Tanpa ukuran')]]],
+        ['varian', `Mengubah varian ${clean.name}`, [['variant', 'Varian (stok · harga · SKU)', (v) => (v && v.options && v.options.length ? `${[v.label, v.label2].filter(Boolean).join(' / ')}: ` + v.options.map((o) => `${o.name} (${o.stock}${+o.price ? ' · ' + money(o.price) : ''}${o.sku ? ' · ' + o.sku : ''})`).join(', ') : 'Tanpa varian')]]],
         ['edit', `Mengedit data barang ${clean.name}`, [['name', 'Nama'], ['cat', 'Kategori'], ['brand', 'Merek'], ['sku', 'Kode barang'], ['color', 'Warna'], ['material', 'Bahan'], ['weight', 'Berat'], ['dimension', 'Ukuran / kapasitas'], ['includes', 'Kelengkapan'], ['minDays', 'Minimal sewa (malam)'], ['deposit', 'Jaminan / deposit', money], ['attrs', 'Atribut', (v) => Object.entries(v || {}).filter(([, x]) => x !== '' && x != null).map(([k, x]) => `${((read('settings', SETTINGS).attributes || []).find((t) => t.id === k) || { name: k }).name}: ${x}`).join('; ') || '—'], ['badge', 'Label'], ['featured', 'Unggulan beranda', yes], ['desc', 'Deskripsi', (v) => (v ? String(v).slice(0, 60) + (String(v).length > 60 ? '…' : '') : '—')], ['specs', 'Spesifikasi', (v) => (v || []).join('; ')]]],
       ];
       groups.forEach(([type, action, fields]) => {
         const ch = diff(old, clean, fields);
-        if (type === 'edit' && old.img !== clean.img) ch.push({ field: 'Foto', from: 'foto lama', to: 'foto baru diunggah' });
+        if (type === 'edit' && old.img !== clean.img) ch.push({ field: 'Foto utama', from: 'foto lama', to: 'foto baru diunggah' });
+        if (type === 'edit' && JSON.stringify(old.gallery || []) !== JSON.stringify(clean.gallery || [])) ch.push({ field: 'Foto lainnya', from: `${(old.gallery || []).length} foto`, to: `${(clean.gallery || []).length} foto (diperbarui)` });
+        if (type === 'varian') { const vi = (x) => (x && x.variant && x.variant.imgs) || {}; if (JSON.stringify(vi(old)) !== JSON.stringify(vi(clean)) && !ch.length) ch.push({ field: 'Foto varian', from: `${Object.keys(vi(old)).length} foto`, to: `${Object.keys(vi(clean)).length} foto (diperbarui)` }); }
         if (ch.length) DB.audit({ type, action, ref: clean.id, changes: ch });
       });
     },
@@ -1817,7 +1875,7 @@
     /* ---------- Pengguna, staff & sesi ---------- */
     ROLE_LABEL,
     isStaff,
-    panelHome: (u) => (u && u.role === 'owner' ? 'owner/dashboard' : 'admin/dashboard'),
+    panelHome: (u) => (u && u.role === 'owner' ? 'owner/dashboard' : 'admin/dashboard'), /* staff langsung ke Dashboard */
     users: () => read('users', USERS),
     user: (id) => read('users', USERS).find((u) => u.id === id || String(u.id) === String(id) || u.id === ('u' + id) || (typeof id === 'string' && String(u.id).replace(/^u/, '') === String(id).replace(/^u/, '')) || (u.email && String(u.email).toLowerCase() === String(id).toLowerCase())),
     staff: () => read('users', USERS).filter(isStaff),
@@ -2257,7 +2315,12 @@
       const cost = itemsSubtotal(b.items, total) - itemsSubtotal(b.items, Math.max(1, diffDays(b.start, b.end)));
       return { ok: !short.length, extraDays: extra, cost, short, msg: short.length ? `Tidak tersedia di tanggal tambahan: ${short.join(', ')}.` : '' };
     },
-    refundAmount(b) { const pct = (DB.settings().refundPercent ?? 100) / 100; return Math.round((Rules.paidTotal(b) - (b.refunds || []).reduce((s, r) => s + r.amount, 0)) * pct); },
+    /* Jumlah DP yang dikembalikan: pakai angka server bila ada (cancel.refundDue — termasuk refund penuh 100% karena kesalahan toko) */
+    refundAmount(b) {
+      const due = b && b.cancel && b.cancel.refundDue; if (due != null && !(b.refunds || []).length) return +due;
+      const pct = (b && b.cancel && b.cancel.full ? 100 : (DB.settings().refundPercent ?? 100)) / 100;
+      return Math.round((Rules.paidTotal(b) - (b.refunds || []).reduce((s, r) => s + r.amount, 0)) * pct);
+    },
   };
 
   const STATUS = {

@@ -77,9 +77,11 @@
       let done = false;
       const m = modal({
         title,
-        body: `<p style="color:var(--ink-2)">${text}</p>${input ? `<div class="field" style="margin:14px 0 0"><label>${input.label}</label><textarea class="textarea" id="cfInput" placeholder="${esc(input.placeholder || '')}"></textarea><span class="error hidden" id="cfErr">${input.error || 'Wajib diisi.'}</span></div>` : ''}`,
+        body: `<p style="color:var(--ink-2)">${text}</p>${input ? `<div class="field" style="margin:14px 0 0"><label>${input.label}</label>${input.type === 'number' ? `<input class="input" type="number" min="0" id="cfInput" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}">` : `<textarea class="textarea" id="cfInput" placeholder="${esc(input.placeholder || '')}">${esc(input.value || '')}</textarea>`}<span class="error hidden" id="cfErr">${input.error || 'Wajib diisi.'}</span></div>` : ''}`,
         foot: `<button class="btn btn-light" data-close>${cancel}</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="cfOk">${ok}</button>`,
       });
+      if (input && input.type === 'number') setTimeout(() => { const f = m.$('#cfInput'); if (f) { f.focus(); f.select(); } }, 60); /* angka: langsung siap diketik */
+      m.el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'cfInput' && e.target.tagName === 'INPUT') { e.preventDefault(); m.$('#cfOk').click(); } });
       m.$('#cfOk').addEventListener('click', () => {
         let val = true;
         if (input) {
@@ -131,7 +133,7 @@
       }
       const p = DB.product(it.refId); if (!p) return null;
       const sz = it.size && DB.hasVariant(p) ? it.size : null;
-      return { name: DB.variantName(p, sz), img: p.img, unit: it.type === 'buy' ? p.price : p.rent, tiers: Rules.productTiers(p), components: [sz ? { productId: p.id, qty: 1, size: sz } : { productId: p.id, qty: 1 }], product: p, size: sz };
+      return { name: DB.variantName(p, sz), img: p.img, unit: it.type === 'buy' ? DB.priceOf(p, sz) : p.rent, tiers: Rules.productTiers(p), components: [sz ? { productId: p.id, qty: 1, size: sz } : { productId: p.id, qty: 1 }], product: p, size: sz };
     },
     lineTotal(it) {
       const r = Cart.resolve(it); if (!r) return 0;
@@ -248,12 +250,14 @@
     return html ? `${one ? `${rupiah(one.price)} <small>/ malam</small>` : ''}` + (rest ? `<span class="tier-sub">${rest}</span>` : '') : `${one ? `${rupiah(one.price)} / malam` : ''}${rest ? ` · ${rest}` : ''}`;
   }
   /* Pilihan ukuran berbentuk chip. list: [{ name, avail }] */
+  /* Foto kecil di tombol varian bila owner/admin mengisi foto per varian (kunci = nilai pilihan pertama, mis. warna) */
+  const vThumb = (p, name) => { const I = p.variant && p.variant.imgs; if (!I) return ''; const v1 = String(DB.vParts(p, name)[+p.variant.imgAxis === 2 ? 1 : 0]); return I[v1] ? `<img class="sp-img" src="${asset(I[v1])}" alt="" loading="lazy">` : ''; };
   function sizePicker(p, list, selected) {
     if (!DB.hasVariant(p)) return '';
     if (DB.isVar2(p)) return sizePicker2(p, list, selected);
     return `<div class="field size-field"><label>${esc(p.variant.label)} <span class="req">*</span></label><div class="size-pick" data-size-pick>${list.map((o) => {
       const short = o.name.replace(/\s*\(.*\)/, ''); const note = (o.name.match(/\((.*)\)/) || [])[1];
-      return `<button type="button" data-size="${esc(o.name)}" class="${o.name === selected ? 'on' : ''}" ${o.avail > 0 ? '' : 'disabled'} title="${esc(o.name)}"><b>${esc(short)}</b><small>${o.avail > 0 ? `${o.avail} tersedia` : 'Habis'}</small>${note ? `<em>${esc(note)}</em>` : ''}</button>`; }).join('')}</div></div>`;
+      return `<button type="button" data-size="${esc(o.name)}" class="${o.name === selected ? 'on' : ''}${vThumb(p, o.name) ? ' has-img' : ''}" ${o.avail > 0 ? '' : 'disabled'} title="${esc(o.name)}">${vThumb(p, o.name)}<b>${esc(short)}</b><small>${o.avail > 0 ? `${o.avail} tersedia` : 'Habis'}</small>${note ? `<em>${esc(note)}</em>` : ''}</button>`; }).join('')}</div></div>`;
   }
   /* Varian 2 atribut: baris 1 (mis. Ukuran), baris 2 (mis. Warna) mengikuti pilihan baris 1. Tombol tetap memakai data-size
      berisi nama kombinasi ("42 / Hitam"), jadi semua pemanggil sizePicker tidak perlu diubah. */
@@ -265,11 +269,43 @@
     const A = [...new Set(rows.map((r) => r.a))];
     const btnA = A.map((a) => { const same = rows.filter((r) => r.a === a); const tot = same.reduce((s, r) => s + Math.max(0, r.o.avail), 0);
       const tgt = same.find((r) => r.b === sel.b && r.o.avail > 0) || same.find((r) => r.o.avail > 0) || same[0];
-      return `<button type="button" data-size="${esc(tgt.o.name)}" class="${a === sel.a && selected ? 'on' : ''}" ${tot > 0 ? '' : 'disabled'}><b>${esc(clean(a))}</b><small>${tot > 0 ? `${tot} tersedia` : 'Habis'}</small></button>`; }).join('');
+      return `<button type="button" data-size="${esc(tgt.o.name)}" class="${a === sel.a && selected ? 'on' : ''}${vThumb(p, a) ? ' has-img' : ''}" ${tot > 0 ? '' : 'disabled'}>${vThumb(p, a)}<b>${esc(clean(a))}</b><small>${tot > 0 ? `${tot} tersedia` : 'Habis'}</small></button>`; }).join('');
     const btnB = rows.filter((r) => r.a === sel.a).map((r) => `<button type="button" data-size="${esc(r.o.name)}" class="${r.o.name === selected ? 'on' : ''}" ${r.o.avail > 0 ? '' : 'disabled'} title="${esc(r.o.name)}"><b>${esc(r.b)}</b><small>${r.o.avail > 0 ? `${r.o.avail} tersedia` : 'Habis'}</small></button>`).join('');
     return `<div class="field size-field"><label>${esc(p.variant.label)} <span class="req">*</span></label><div class="size-pick" data-size-pick>${btnA}</div></div>
       <div class="field size-field"><label>${esc(p.variant.label2)} <span class="req">*</span>${selected ? ` <span class="size-sel">untuk ${esc(clean(sel.a))}: <b>${esc(sel.b)}</b></span>` : ''}</label><div class="size-pick size-pick-2" data-size-pick>${btnB}</div></div>`;
   }
+  /* Pemilih varian ringkas untuk paket & keranjang: tombol bertahap (mis. Ukuran → Warna) menggantikan dropdown panjang
+     "39 / Hitam (sisa 1)". Dropdown aslinya tetap ada (tersembunyi) dan diisi tombol ini lewat event "change",
+     jadi logika stok/keranjang yang sudah ada tidak berubah.
+     list = [{ name, avail }], attrs = atribut dropdown (mis. 'data-pks="k"'), need = jumlah yang dibutuhkan per pilihan. */
+  function varSelect(p, list, selected, attrs, need = 1) {
+    const two = DB.isVar2(p); const cl = (t) => String(t || '').replace(/\s*\(.*\)/, '');
+    const rows = list.map((o) => { const pr = two ? DB.vParts(p, o.name) : [o.name]; return { name: o.name, a: String(pr[0]), b: two ? String(pr[1]) : '', avail: +o.avail || 0 }; });
+    const cur = rows.find((r) => r.name === selected);
+    const left = (n) => (n >= need ? `sisa ${n}` : n > 0 ? `sisa ${n}` : 'habis');
+    const sel = `<select class="vsel-native" ${attrs} aria-hidden="true" tabindex="-1"><option value=""></option>${rows.map((r) => `<option value="${esc(r.name)}" ${r.name === selected ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`;
+    if (!two) return `<div class="vsel">${sel}<div class="vsel-row" role="group" aria-label="${esc(cl(p.variant.label))}">${rows.map((r) => `<button type="button" class="vsel-chip ${r.name === selected ? 'on' : ''}" data-vsv="${esc(r.name)}" ${r.avail >= need || r.name === selected ? '' : 'disabled'}><b>${esc(cl(r.a))}</b><small>${left(r.avail)}</small></button>`).join('')}</div></div>`;
+    const A = [...new Set(rows.map((r) => r.a))]; const actA = cur ? cur.a : '';
+    const rowA = A.map((a) => { const tot = rows.filter((r) => r.a === a && r.avail >= need).length; return `<button type="button" class="vsel-chip ${a === actA ? 'on' : ''}" data-vsa="${esc(a)}" ${tot ? '' : 'disabled'}><b>${esc(cl(a))}</b>${tot ? '' : '<small>habis</small>'}</button>`; }).join('');
+    const rowsB = A.map((a) => `<div class="vsel-row vsel-b" data-for="${esc(a)}" ${a === actA ? '' : 'hidden'} role="group">${rows.filter((r) => r.a === a).map((r) => `<button type="button" class="vsel-chip ${r.name === selected ? 'on' : ''}" data-vsv="${esc(r.name)}" ${r.avail >= need || r.name === selected ? '' : 'disabled'}><b>${esc(r.b)}</b><small>${left(r.avail)}</small></button>`).join('')}</div>`).join('');
+    return `<div class="vsel vsel-2">${sel}<div class="vsel-lbl">${esc(cl(p.variant.label))}</div><div class="vsel-row" role="group">${rowA}</div>
+      <div class="vsel-lbl vsel-lbl2" ${actA ? '' : 'hidden'}>${esc(cl(p.variant.label2))}${actA ? '' : ''}</div>${rowsB}
+      <div class="vsel-hint" ${actA ? 'hidden' : ''}>Pilih ${esc(cl(p.variant.label).toLowerCase())} dulu, lalu ${esc(cl(p.variant.label2).toLowerCase())}.</div></div>`;
+  }
+  /* Klik tombol varSelect (dipasang sekali untuk seluruh halaman) */
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('.vsel [data-vsa]'); const v = e.target.closest('.vsel [data-vsv]');
+    if (a && !a.disabled) { const w = a.closest('.vsel');
+      w.querySelectorAll('[data-vsa]').forEach((x) => x.classList.toggle('on', x === a));
+      w.querySelectorAll('.vsel-b').forEach((r) => { r.hidden = r.dataset.for !== a.dataset.vsa; });
+      const l2 = w.querySelector('.vsel-lbl2'); if (l2) l2.hidden = false; const h = w.querySelector('.vsel-hint'); if (h) h.hidden = true;
+      const open = [...w.querySelectorAll(`.vsel-b[data-for="${CSS.escape(a.dataset.vsa)}"] [data-vsv]:not([disabled])`)];
+      if (open.length === 1) open[0].click(); /* hanya satu pilihan tersisa: langsung dipilih */
+      return; }
+    if (v && !v.disabled) { const w = v.closest('.vsel'); const s0 = w.querySelector('select.vsel-native');
+      w.querySelectorAll('[data-vsv]').forEach((x) => x.classList.toggle('on', x === v));
+      s0.value = v.dataset.vsv; s0.dispatchEvent(new Event('change', { bubbles: true })); }
+  });
   /* Ringkasan varian untuk kartu / halaman produk: "Ukuran 40, 41 · Warna Hitam, Pink" */
   const variantInfo = (p) => DB.variantAxes(p).map((x) => `${String(x.label).replace(/\s*\(.*\)/, '')} ${x.values.map((v) => String(v).replace(/\s*\(.*\)/, '')).join(', ')}`).join(' · ');
   /* Kartu identitas jaminan: pilihan Owner + "Lainnya" (ketik jenis identitas sendiri).
@@ -352,7 +388,7 @@
         Object.keys(psizes).forEach((k) => { if (!sized.some((x) => String(x.k) === k)) delete psizes[k]; });
         needSz = sized.filter((x) => !psizes[x.k]);
         m.$('#qrPkSz').innerHTML = sized.length ? `<div class="pks-box"><div class="pks-h"><b><i class="fa-solid fa-ruler"></i> Pilih ukuran</b><small>Wajib untuk barang berukuran di paket ini.</small></div>${sized.map((x) => { const list = Rules.sizeAvailability(x.productId, s.value, e.value); const need = x.qty * qty;
-          return `<div class="pks-row ${psizes[x.k] ? '' : 'need'}"><span><img src="${asset(x.product.img)}" alt="">${x.qty}× ${esc(x.product.name)}</span><select class="select" data-pks="${x.k}"><option value="">Pilih ukuran…</option>${list.map((o) => `<option value="${esc(o.name)}" ${psizes[x.k] === o.name ? 'selected' : ''} ${o.avail < need && psizes[x.k] !== o.name ? 'disabled' : ''}>${esc(o.name.replace(/\s*\(.*\)/, ''))} ${o.avail < need ? '(habis)' : `(sisa ${o.avail})`}</option>`).join('')}</select></div>`; }).join('')}</div>` : '';
+          return `<div class="pks-row ${psizes[x.k] ? '' : 'need'}"><span><img src="${asset(x.product.img)}" alt="">${x.qty}× ${esc(x.product.name)}</span>${varSelect(x.product, list, psizes[x.k] || '', `data-pks="${x.k}"`, need)}</div>`; }).join('')}</div>` : '';
       }
       const minD = (!isPkg && item.minDays) || 1; const maxD = DB.settings().maxRentDays || 60;
       const ok = qty <= avail && days >= minD && days <= maxD && !needSz.length;
@@ -377,6 +413,8 @@
     m.$('#qrCart').addEventListener('click', () => { if (add()) { m.close(); toast(`${esc(item.name)} masuk ke keranjang sewa.`); } });
     m.$('#qrNow').addEventListener('click', () => { if (add()) location.href = url('keranjang'); });
   }
+  /* Harga jual untuk tampilan: satu harga, atau rentang bila harga varian berbeda (Rp 250.000 – Rp 299.000) */
+  const priceText = (p) => { const [a, b] = DB.priceRange(p); return a === b ? rupiah(a) : `${rupiah(a)} – ${rupiah(b)}`; };
   function quickBuy(id, qty = 1, go, size) {
     const p = DB.product(id); if (!p || !p.price) return;
     if (DB.hasVariant(p) && !size) { buySizeModal(p, qty, go); return; }
@@ -408,13 +446,13 @@
       <div class="bm-top"><img src="${asset(p.img)}" alt="">
         <div><span class="pc-cat">${esc(cat)}</span><h3>${esc(p.name)}</h3>
           ${p.reviews ? `<div class="bm-rate">${stars(p.rating, false)} <span>${Number(p.rating).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} · ${p.reviews} ulasan</span></div>` : ''}
-          <div class="bm-price">${rupiah(p.price)}</div></div></div>
+          <div class="bm-price" id="bmPrice">${priceText(p)}</div></div></div>
       ${desc ? `<p class="bm-desc">${esc(desc)} <a class="link" href="${url('produk?id=' + p.id + '&mode=beli')}">Detail lengkap</a></p>` : `<p class="bm-desc"><a class="link" href="${url('produk?id=' + p.id + '&mode=beli')}">Lihat detail lengkap</a></p>`}
       ${rows.length ? `<dl class="bm-spec">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>` : ''}
       ${specs.length ? `<ul class="bm-feat">${specs.map((x) => `<li><i class="fa-solid fa-check"></i> ${esc(x)}</li>`).join('')}</ul>` : ''}
       ${hasVar ? `<div class="field" style="margin-top:12px"><label>${esc(p.variant.label || 'Ukuran')}</label><div id="bmSize"></div></div>` : ''}
       <div class="field" style="margin-top:12px"><label>Jumlah</label><div class="qty"><button type="button" data-q="-1" aria-label="Kurangi"><i class="fa-solid fa-minus"></i></button><input id="bmQty" type="number" value="1" min="1" aria-label="Jumlah"><button type="button" data-q="1" aria-label="Tambah"><i class="fa-solid fa-plus"></i></button></div><span class="hint" id="bmStock"></span></div>
-      <div class="bm-total"><span>Total</span><strong id="bmTotal">${rupiah(p.price)}</strong></div>`,
+      <div class="bm-total"><span>Total</span><strong id="bmTotal">${rupiah(DB.priceOf(p, size))}</strong></div>`,
       foot: `<button class="btn btn-light" id="bmCart"><i class="fa-solid fa-cart-plus"></i> Tambah ke keranjang</button><button class="btn btn-primary" id="bmNow">Checkout sekarang <i class="fa-solid fa-arrow-right"></i></button>` });
     const q = m.$('#bmQty');
     const calc = () => {
@@ -423,7 +461,7 @@
       const qty = Math.max(1, Math.min(parseInt(q.value, 10) || 1, Math.max(1, stock))); q.value = qty;
       const ok = (!hasVar || size) && stock >= qty && stock > 0;
       m.$('#bmStock').innerHTML = hasVar && !size ? 'Pilih ukuran dulu.' : stock > 0 ? `Stok tersedia ${stock} unit${inCart(size) ? ` (${inCart(size)} sudah di keranjang)` : ''}` : '<span style="color:var(--red)">Stok habis</span>';
-      m.$('#bmTotal').textContent = rupiah(p.price * qty);
+      m.$('#bmTotal').textContent = rupiah(DB.priceOf(p, size) * qty); if (hasVar && size) m.$('#bmPrice').textContent = rupiah(DB.priceOf(p, size));
       m.$('#bmCart').disabled = m.$('#bmNow').disabled = !ok;
       return ok;
     };
@@ -456,7 +494,7 @@
     const autoB = ab ? `<span class="pc-badge auto ${ab.key}" title="${esc(ab.title)}"><i class="fa-solid ${AB_IC[ab.key]}"></i> ${ab.label}</span>` : '';
     const badge = autoB + (p.badge ? `<span class="pc-badge adm ${String(p.badge).toLowerCase()}">${esc(p.badge)}</span>` : '');
     const cat = (DB.categories().find((c) => c.id === p.cat) || {}).name || '';
-    const price = mode === 'buy' ? `<strong>${rupiah(p.price)}</strong>` : `<strong>${rupiah(p.rent)}</strong><small>/ malam</small>`;
+    const price = mode === 'buy' ? `<strong>${priceText(p)}</strong>` : `<strong>${rupiah(p.rent)}</strong><small>/ malam</small>`;
     const info = DB.hasVariant(p) ? `<i class="fa-solid fa-ruler"></i> ${esc(variantInfo(p))}`
       : p.brand ? `<i class="fa-solid fa-tag"></i> ${esc(p.brand)}`
       : mode === 'buy' ? (p.rent ? '<i class="fa-solid fa-campground"></i> Bisa juga disewa' : '<i class="fa-solid fa-bag-shopping"></i> Barang jual')
@@ -615,6 +653,18 @@
       };
       r.onerror = rej; r.readAsDataURL(file);
     });
+  }
+
+  /* Unggah gambar (data URL) ke server → jalur 'storage/…'. dir: 'products'. Bila gagal (offline / belum login / mode lokal),
+     data URL dikembalikan apa adanya dan server tetap menyimpannya saat data barang tersinkron. */
+  async function uploadImage(dataUrl, dir) {
+    if (!/^data:image\//.test(String(dataUrl || ''))) return dataUrl;
+    try {
+      const csrf = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+      const res = await fetch(BASE + 'api/staff/gambar', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-CSRF-TOKEN': csrf }, body: JSON.stringify({ img: dataUrl, dir }) });
+      const j = await res.json().catch(() => ({}));
+      return res.ok && j.ok && j.path ? j.path : dataUrl;
+    } catch (e) { return dataUrl; }
   }
 
   function downloadCSV(filename, rows) {
@@ -978,6 +1028,8 @@
         <div class="tb-t"><strong>${t ? 'Tanggal sewamu' : 'Kapan mau sewa?'}</strong><small>${t ? `${tripText(t)} — stok di bawah sudah sesuai tanggal ini` : 'Pilih tanggal sekali, stok semua alat langsung menyesuaikan.'}</small></div>
         <div class="tb-in"><label>Ambil<input type="date" class="input" data-ts value="${t ? t.start : ''}" min="${Rules.pickupMin()}"></label><label>Kembali<input type="date" class="input" data-te value="${t ? t.end : ''}" min="${t ? D.addDays(t.start, 1) : D.addDays(Rules.pickupMin(), 1)}"></label>${t ? '<button type="button" class="btn btn-ghost btn-sm" data-tclear title="Hapus tanggal"><i class="fa-solid fa-xmark"></i></button>' : ''}</div></div>`;
       const s0 = el.querySelector('[data-ts]'), e0 = el.querySelector('[data-te]'); pickNote(s0);
+      /* Catatan jam tutup ditaruh di bawah kedua kolom tanggal, supaya Ambil & Kembali tetap sejajar dan sama lebar */
+      { const pn = el.querySelector('.tb-in .pick-note'); if (pn) el.querySelector('.trip-bar').insertAdjacentHTML('beforeend', '<div class="tb-note"></div>'), el.querySelector('.tb-note').appendChild(pn); }
       /* Simpan tanpa menggambar ulang kotak (agar kalender yang sedang dibuka tidak tertutup) */
       let prevStart = s0.value;
       const save = () => {
@@ -986,7 +1038,7 @@
         const bar = el.querySelector('.trip-bar'); bar.classList.add('set');
         bar.querySelector('.tb-t strong').textContent = 'Tanggal sewamu';
         bar.querySelector('.tb-t small').textContent = `${tripText(DB.trip())} — stok di bawah sudah sesuai tanggal ini`;
-        if (!el.querySelector('[data-tclear]')) { el.querySelector('.tb-in').insertAdjacentHTML('afterend', '<button type="button" class="btn btn-ghost btn-sm" data-tclear title="Hapus tanggal"><i class="fa-solid fa-xmark"></i></button>'); el.querySelector('[data-tclear]').addEventListener('click', () => { DB.setTrip(null); draw(); onChange && onChange(); }); }
+        if (!el.querySelector('[data-tclear]')) { el.querySelector('.tb-in').insertAdjacentHTML('beforeend', '<button type="button" class="btn btn-ghost btn-sm" data-tclear title="Hapus tanggal"><i class="fa-solid fa-xmark"></i></button>'); el.querySelector('[data-tclear]').addEventListener('click', () => { DB.setTrip(null); draw(); onChange && onChange(); }); }
         onChange && onChange();
       };
       s0.addEventListener('change', () => { clampPick(s0); shiftEnd(s0, e0, prevStart); prevStart = s0.value; save(); });
@@ -1452,38 +1504,30 @@
   }
 
   /* ===== Struk thermal (58/80 mm) — sewa, jual & laundry. Dipakai Kasir, Detail transaksi, dan halaman nota ===== */
-  function strukHtml(x, kind, mm) {
-    const st = DB.settings(); const RC = Object.assign({ paper: 58, footerRent: 'Bawa struk ini & kartu identitas saat mengembalikan barang.', footerSale: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' }, st.receipt || {}); mm = mm || RC.paper;
-    const L = kind === 'sale' ? x.items.map((i) => [i.name, `${i.qty} x ${rupiah(i.price)}`, rupiah(i.qty * i.price)]) : x.items.map((i) => [i.name, `${i.qty} x ${rupiah(Rules.lineUnit(i, x.days))}`, rupiah(i.qty * Rules.lineUnit(i, x.days))]);
-    const paid = Rules.paidTotal(x), k = x.kasir || {};
-    const row = (a, b, cls) => `<div class="r ${cls || ''}"><span>${a}</span><span>${b}</span></div>`;
-    return `<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(NO(x))}</title><style>
+  /* Dialog cetak browser: isi struk = susunan yang sama persis dengan printer thermal langsung (printer.js, mode 'print') */
+  function receiptPage(title, mm, body) {
+    return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
       @page { size: ${mm}mm 200mm; margin: 0; } * { box-sizing: border-box; }
       html, body { margin: 0; padding: 0; background: #fff; }
-      body { width: ${mm}mm; padding: 3mm ${mm === 58 ? 2.5 : 4}mm 6mm; font: ${mm === 58 ? 10.5 : 12}px/1.35 'Courier New', monospace; color: #000; }
-      .c { text-align: center; } h1 { font-size: 1.25em; margin: 0; letter-spacing: .05em; } .s { font-size: .9em; }
-      hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; } .r { display: flex; justify-content: space-between; gap: 6px; } .r span:last-child { text-align: right; white-space: nowrap; }
-      .b { font-weight: 700; } .it { margin: 3px 0; } .big { font-size: 1.15em; font-weight: 700; }
-    </style></head><body>
-      <div class="c"><h1>ANNAPURNA ADVENTURE</h1><div class="s">${esc(st.address || '')}<br>WA ${esc(st.phone || '')}</div></div><hr>
-      ${row('No. nota', esc(NO(x)), 'b')}${row('Tanggal', D.fmtDateTime(x.createdAt))}${row('Kasir', esc(k.by || ((DB.session() || {}).name || '-')))}${row('Customer', esc(x.customer.name))}
-      ${kind === 'rent' ? `${row('Sewa', D.fmtRange(x.start, x.end) + ' · ' + x.days + ' mlm')}${row('Kembali maks.', D.fmtDate(x.end) + ' 22.00')}` : ''}<hr>
-      ${L.map(([n, q, tot]) => `<div class="it"><div>${esc(n)}</div>${row(q, tot)}</div>`).join('')}<hr>
-      ${row('Subtotal', rupiah(x.subtotal))}${x.discount ? row(DB.discLabel(x.discount), '- ' + rupiah(x.discount.amount || x.discount.fixed || 0)) : ''}${x.settleDisc && +x.settleDisc.amount ? row('Diskon pelunasan', '- ' + rupiah(x.settleDisc.amount)) : ''}${row('TOTAL', rupiah(x.total), 'big')}
-      ${row('Dibayar (' + esc(k.method || x.method) + ')', rupiah(paid))}${k.method === 'Tunai' ? row('Tunai', rupiah(k.received || paid)) + row('Kembalian', rupiah(k.change || 0)) : ''}
-      ${x.total - paid > 0 ? row('Sisa bayar saat ambil', rupiah(x.total - paid), 'b') : ''}
-      ${(x.svc || []).length ? `<hr>${x.svc.map((v) => row(v.kind === 'pasang' ? 'Jasa tenda' + (v.note ? ' (' + esc(v.note) + ')' : '') : 'Ongkir antar/jemput', rupiah(v.amount))).join('')}${row('Layanan dibayar', rupiah(x.svc.reduce((a, v) => a + v.amount, 0)), 'b')}` : ''}<hr>
-      <div class="c s">${esc((kind === 'rent' ? RC.footerRent : RC.footerSale) || '')}<br><b>Terima kasih!</b><br>IG ${esc(st.instagram || '@annapurnaadv')}</div>
+      body { width: ${mm}mm; padding: 3mm ${mm === 80 ? 4 : 2.5}mm 6mm; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    </style></head><body>${body}
       <script nonce="${cspNonce()}">window.onload = () => { /* Tinggi kertas = panjang isi struk (bukan A4) */ const h = Math.ceil(document.body.scrollHeight * 25.4 / 96) + 4; const s = document.createElement('style'); s.textContent = '@page { size: ${mm}mm ' + h + 'mm; margin: 0; }'; document.head.appendChild(s); setTimeout(() => { window.print(); setTimeout(() => window.close(), 300); }, 120); };<\/script></body></html>`;
+  }
+  function strukHtml(x, kind, mm) {
+    mm = +mm === 80 ? 80 : +mm === 58 ? 58 : DB.receiptCfg().paper;
+    return receiptPage('Struk ' + NO(x), mm, window.Printer.rentSaleDoc(x, kind, mm, { preview: 'print' }));
   }
   /* Printer langsung (Bluetooth/kabel, lihat printer.js) dipakai bila dipilih di perangkat ini; selain itu dialog cetak browser */
   const directPrinter = () => (window.Printer && window.Printer.direct() ? window.Printer : null);
   /* Panel admin, perangkat belum pernah diatur: sambungkan printer dulu, lalu struk yang diminta langsung dicetak */
   const printerFirst = (again) => { if (!(window.Printer && window.Printer.firstTime())) return false; window.Printer.setup({ after: again }); return true; };
+  /* Struk pembelian hanya untuk transaksi yang sudah lunas (struk = bukti bayar). Dipakai juga untuk menonaktifkan tombol Struk. */
+  const saleUnpaid = (x) => !!(window.Printer && window.Printer.payState(x, 'sale') !== 'lunas');
   function printStruk(x, kind, mm) {
+    if (kind === 'sale' && saleUnpaid(x)) { toast('Struk pembelian baru bisa dicetak setelah pembayaran lunas.', 'err'); return; }
     if (printerFirst(() => printStruk(x, kind, mm))) return;
     const PR = directPrinter();
-    if (PR) { mm = +mm || +Object.assign({ paper: 58 }, DB.settings().receipt || {}).paper || 58; PR.print(PR.rentSaleDoc(x, kind, mm), () => printStrukHtml(x, kind, mm)); return; }
+    if (PR) { mm = +mm || DB.receiptCfg().paper; PR.print(PR.rentSaleDoc(x, kind, mm), () => printStrukHtml(x, kind, mm)); return; }
     printStrukHtml(x, kind, mm);
   }
   function printStrukHtml(x, kind, mm) {
@@ -1493,62 +1537,11 @@
   }
   function ldStruk(o, mm, viaBrowser) {
     if (!viaBrowser && printerFirst(() => ldStruk(o, mm))) return;
-    const { Laundry } = window.Ann;
-    const st = DB.settings(); const RC = Object.assign({ paper: 58 }, st.receipt || {}); mm = +mm || +RC.paper || 58;
+    mm = +mm || DB.receiptCfg().paper;
     const PR = viaBrowser ? null : directPrinter();
-    const W = PR ? PR.cols(mm) : mm === 58 ? 32 : 42; /* lebar karakter monospace (printer langsung: 32 / 48 huruf) */
-    const pad2 = (a, b) => { a = String(a); b = String(b); const sp = Math.max(1, W - a.length - b.length); return a + ' '.repeat(sp) + b; };
-    const line = (c) => (c || '-').repeat(W);
-    const num = (n) => Math.round(+n || 0).toLocaleString('id-ID');
-    const dt = (iso) => { const d = new Date(iso); return `${D.fmtDate(iso)} ${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`; };
-    const total = Laundry.total(o), paid = Laundry.paid(o), sub = (o.items || []).reduce((a, i) => a + i.price * i.qty, 0);
-    const lunas = paid >= total; const last = (o.payments || []).slice(-1)[0];
-    const k = o.kasir || {};
-    const T = [];
-    T.push(pad2('No. Nota', o.no));
-    T.push(pad2('Terima', dt(o.createdAt)));
-    T.push(pad2('Est. selesai', D.fmtDate(Laundry.est(o))));
-    if (o.status === 'selesai' && o.pickedAt) T.push(pad2('Diambil', dt(o.pickedAt)));
-    T.push(pad2('Kasir', o.by || ((DB.session() || {}).name || '-')));
-    T.push(line());
-    T.push(pad2('Pelanggan', o.customer.name.slice(0, W - 11)));
-    T.push(pad2('No. HP', o.customer.phone));
-    T.push(line());
-    (o.items || []).forEach((i) => { T.push(i.name.slice(0, W)); T.push(pad2(`  ${i.qty} x ${num(i.price)}`, num(i.qty * i.price))); });
-    T.push(line());
-    T.push(pad2('Jumlah barang', `${Laundry.qty(o)} pcs`));
-    T.push(pad2('Subtotal', num(sub)));
-    if (o.ongkir) T.push(pad2('Ongkir', num(o.ongkir)));
-    if (o.discount) T.push(pad2(o.discountReason ? 'Diskon ' + o.discountReason : 'Diskon', '-' + num(o.discount)));
-    const P = []; /* baris pembayaran, dicetak setelah TOTAL */
-    if (paid) { P.push(pad2(`Dibayar${last ? ' (' + String(last.via || '').replace('Kasir · ', '') + ')' : ''}`, num(paid))); if (k.method === 'Tunai' && k.received && k.received > paid) { P.push(pad2('Tunai', num(k.received))); P.push(pad2('Kembali', num(k.change || 0))); } }
-    else P.push(pad2('Dibayar', '0'));
-    if (!lunas) P.push(pad2('SISA BAYAR', 'Rp ' + num(total - paid)));
-    const terms = Laundry.terms();
-    if (PR) { PR.print(PR.laundryDoc({ T, P, terms, total: 'Rp ' + num(total), stamp: lunas ? 'LUNAS' : paid ? 'BELUM LUNAS' : 'BAYAR SAAT AMBIL', notes: o.notes || '', address: st.address || '', phone: st.phone || '', instagram: st.instagram || '', pickLabel: o.pickedAt ? D.fmtDate(o.pickedAt) : 'Tgl ambil' }, mm), () => ldStruk(o, mm, true)); return; }
+    if (PR) { PR.print(PR.laundryDoc(o, mm), () => ldStruk(o, mm, true)); return; }
     const w = window.open('', '_blank', 'width=420,height=700'); if (!w) { toast('Izinkan pop-up di browser untuk mencetak struk.', 'err'); return; }
-    w.document.open(); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(o.no)}</title><style>
-      @page { size: ${mm}mm 260mm; margin: 0; } * { box-sizing: border-box; } html, body { margin: 0; padding: 0; background: #fff; }
-      body { width: ${mm}mm; padding: 3mm ${mm === 58 ? 2 : 3.5}mm 6mm; font: ${mm === 58 ? 10 : 11.5}px/1.35 'Courier New', monospace; color: #000; }
-      pre { margin: 0; font: inherit; white-space: pre; } .c { text-align: center; } h1 { font-size: 1.3em; margin: 0; letter-spacing: .04em; }
-      .s { font-size: .92em; } .big { font-size: 1.25em; font-weight: 700; margin: 2px 0; } .stamp { display: inline-block; margin: 6px 0 2px; padding: 3px 10px; border: 2px solid #000; font-weight: 700; letter-spacing: .15em; }
-      .terms { font-size: .86em; margin: 4px 0 0; padding-left: 1.3em; } .terms li { margin: 1px 0; } .sign { display: flex; justify-content: space-between; margin-top: 14px; font-size: .9em; } .sign > div { width: 46%; text-align: center; } .sign .ln { border-top: 1px dotted #000; margin-top: 30px; padding-top: 2px; }
-      .tot { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-size: 1.2em; margin: 3px 0; }
-    </style></head><body>
-      <div class="c"><h1>ANNAPURNA ADVENTURE</h1><div class="s"><b>LAUNDRY OUTDOOR EQUIPMENT</b><br>${esc(st.address || '')}<br>WA ${esc(st.phone || '')}</div></div>
-      <pre>${line('=')}</pre>
-      <pre>${T.map(esc).join('\n')}</pre>
-      <div class="tot"><span>TOTAL</span><span>Rp ${num(total)}</span></div>
-      <pre>${P.map(esc).join('\n')}</pre>
-      <div class="c"><span class="stamp">${lunas ? 'LUNAS' : paid ? 'BELUM LUNAS' : 'BAYAR SAAT AMBIL'}</span></div>
-      ${o.notes ? `<pre>${line()}</pre><div class="s">Catatan: ${esc(o.notes)}</div>` : ''}
-      <pre>${line()}</pre>
-      <div class="s"><b>KETENTUAN</b></div><ol class="terms">${terms.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
-      <div class="sign"><div><div class="ln">${o.pickedAt ? esc(D.fmtDate(o.pickedAt)) : 'Tgl ambil'}</div></div><div><div class="ln">Paraf pelanggan</div></div></div>
-      <pre>${line('=')}</pre>
-      <div class="c s">Simpan struk ini untuk pengambilan.<br><b>Terima kasih!</b><br>IG ${esc(st.instagram || '')}</div>
-      <script nonce="${cspNonce()}">window.onload = () => { const h = Math.ceil(document.body.scrollHeight * 25.4 / 96) + 4; const s = document.createElement('style'); s.textContent = '@page { size: ${mm}mm ' + h + 'mm; margin: 0; }'; document.head.appendChild(s); setTimeout(() => { window.print(); setTimeout(() => window.close(), 300); }, 150); };<\/script></body></html>`);
-    w.document.close();
+    w.document.open(); w.document.write(receiptPage('Struk ' + (o.no || ''), mm, window.Printer.laundryDoc(o, mm, { preview: 'print' }))); w.document.close();
   }
   /* kind: 'rent' | 'sale' | 'laundry'. mm kosong = ukuran dari Konfigurasi → Nota & Struk */
   function printAny(x, mm) { const id = String(x.id || ''); if (/^DRY/.test(id) || x.no && /^DRY/.test(x.no)) return ldStruk(x, mm); return printStruk(x, /^RNT/.test(id) ? 'rent' : 'sale', mm); }
@@ -1560,7 +1553,7 @@
     const deliv = Svc.isSaleDeliv(s); const bl = Svc.bill(s); const ship = deliv && Svc.shipMode(s) ? Svc.shipBrief(s) : '';
     const paidItems = paidOf(s); const disc = s.discount ? +(s.discount.amount || s.discount.fixed || 0) : 0;
     const ongkir = deliv && bl.ongkirSet ? bl.ongkir : 0; const grand = (s.total || 0) + ongkir; const paid = paidItems + (deliv ? bl.paid : 0); const sisa = Math.max(0, grand - paid);
-    const footer = ((st.receipt || {}).footerSale) || '';
+    const footer = DB.receiptCfg().sale.footer || '';
     const H = 470 + items.length * rowH + 7 * 32 + (pays.length ? 60 + pays.length * 28 : 0) + 220;
     const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
     const c = cv.getContext('2d'); c.scale(S, S);
@@ -1920,10 +1913,10 @@
       <p class="rf-q">Metode pengembalian DP ${o.optional ? '<span class="opt">(boleh dilengkapi saat proses refund)</span>' : '<span class="req">*</span>'}</p>
       <div class="pk-opts">${opt('transfer', 'fa-building-columns', 'Transfer', `Dikirim ke rekening bank / e-wallet ${who}.`)}${opt('tunai', 'fa-money-bill-wave', 'Tunai', `${o.admin ? 'Customer mengambil' : 'Ambil'} langsung di toko.`)}</div>
       <div class="rf-tf" data-rf-tf ${v.method === 'transfer' ? '' : 'hidden'}>
-        <div class="grid-3">
+        <div class="rf-grid">
           <div class="field"><label>Bank / e-wallet</label><input class="input" name="rfBank" list="rfBankList" value="${esc(v.bank)}" placeholder="BCA, BRI, DANA…" autocomplete="off" maxlength="40"><datalist id="rfBankList">${REFUND_BANKS.map((b) => `<option value="${b}">`).join('')}</datalist></div>
-          <div class="field"><label>No. rekening / e-wallet</label><input class="input" name="rfAcc" value="${esc(v.account)}" inputmode="numeric" placeholder="Contoh: 1234567890" maxlength="30" autocomplete="off"></div>
-          <div class="field"><label>Atas nama</label><input class="input" name="rfHolder" value="${esc(v.holder)}" placeholder="Nama pemilik rekening" maxlength="100"></div>
+          <div class="field"><label>No. rekening / HP e-wallet</label><input class="input" name="rfAcc" value="${esc(v.account)}" inputmode="numeric" placeholder="Contoh: 1234567890" maxlength="30" autocomplete="off"></div>
+          <div class="field rf-full"><label>Atas nama</label><input class="input" name="rfHolder" value="${esc(v.holder)}" placeholder="Nama pemilik rekening" maxlength="100"></div>
         </div>
         <span class="hint">${o.admin ? 'Pastikan sesuai data dari customer.' : 'Pastikan nomor & nama pemilik rekening benar supaya DP tidak salah kirim.'}</span>
       </div>
@@ -2037,7 +2030,7 @@
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-pw-toggle]'); if (b) eyeSet(b, b.previousElementSibling && b.previousElementSibling.type === 'password'); });
   document.addEventListener('reset', (e) => e.target.querySelectorAll && e.target.querySelectorAll('[data-pw-toggle]').forEach((b) => eyeSet(b, false)), true);
 
-  window.UI = { refundTitle, refundVia, ldNotaCanvas, canvasToPDF, avatar, initials, buyModal, cdSpan, cdText, returnDeadline, $, $$, esc, asset, url, param, safeNext, toast, modal, confirmBox, pill, stars, Cart, quickRent, quickBuy, sizePicker, firstAvailSize, durHint, fillTrip, defaultTrip, variantInfo, printStruk, ldStruk, printAny, receiptPaper: () => Object.assign({ paper: 58 }, DB.settings().receipt || {}).paper, idField, idBind, idRead, saleCanvas, waCompose, changeModal, notifMenu, notifCenter, tripBar, tripModal, tripDefault, orderTracker, productCard, bindProductActions, validate, isEmail, isPhone, fileToDataURL, downloadCSV, exportExcel, exportPDF, elementToPDF, runExport, bindExport, exportButtons, loadScript, reviewModal, searchProducts, dateGuard, pickNote, forgotOldLink, forgotOldPw, durationChips, tierText, waLink, waContact, refundFields, refundBind, refundRead, refundText, refundPayload, copyText, REFUND_BANKS, sendPreview, pendingPay, pendingPayHtml, helpLine, fineLines, billOf, tagihanCanvas, changeInfo, changesHtml, delivNote, activeOrders, notaCanvas, serverLogout, moneyInput, cropImage, paginateScan: () => pgScan(), BASE };
+  window.UI = { varSelect, refundTitle, refundVia, ldNotaCanvas, canvasToPDF, avatar, initials, buyModal, cdSpan, cdText, returnDeadline, $, $$, esc, asset, url, param, safeNext, toast, modal, confirmBox, pill, stars, Cart, quickRent, quickBuy, sizePicker, firstAvailSize, durHint, fillTrip, defaultTrip, variantInfo, printStruk, ldStruk, printAny, saleUnpaid, receiptPaper: () => DB.receiptCfg().paper, idField, idBind, idRead, saleCanvas, waCompose, changeModal, notifMenu, notifCenter, tripBar, tripModal, tripDefault, orderTracker, productCard, bindProductActions, validate, isEmail, isPhone, fileToDataURL, uploadImage, priceText, downloadCSV, exportExcel, exportPDF, elementToPDF, runExport, bindExport, exportButtons, loadScript, reviewModal, searchProducts, dateGuard, pickNote, forgotOldLink, forgotOldPw, durationChips, tierText, waLink, waContact, refundFields, refundBind, refundRead, refundText, refundPayload, copyText, REFUND_BANKS, sendPreview, pendingPay, pendingPayHtml, helpLine, fineLines, billOf, tagihanCanvas, changeInfo, changesHtml, delivNote, activeOrders, notaCanvas, serverLogout, moneyInput, cropImage, paginateScan: () => pgScan(), BASE };
 })();
 
 /* Kolom angka (stok, jumlah, harga): saat diklik isinya terseleksi, dan 0 di depan otomatis hilang saat diketik (9 → 9, bukan 09) */

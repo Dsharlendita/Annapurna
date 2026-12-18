@@ -6,7 +6,13 @@
   Admin.init('pengaturan', owner ? 'Pengaturan' : 'Profil Saya');
   let S;
   const F = $('#sf'), E = F.elements;
-  const FIELDS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'instagram', 'address'];
+  const FIELDS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'address'];
+  /* Media sosial: daftar bebas (+ Tambah medsos). instagram & tiktok tetap diisi dari daftar ini untuk bagian lama yang masih membacanya. */
+  const SOC = DB.SOC;
+  const socRow = (x) => { const P = SOC[x.type] || SOC.instagram;
+    return `<div class="soc-row"><span class="soc-ic"><i class="${P.icon}"></i></span><select class="input" data-k="type" aria-label="Platform">${Object.entries(SOC).map(([k, v]) => `<option value="${k}" ${k === x.type ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select>
+      <input class="input" data-k="handle" value="${esc(x.handle || '')}" placeholder="${esc(P.ph)}" aria-label="Username atau link"><button type="button" class="btn btn-danger btn-xs" data-rmsoc aria-label="Hapus medsos"><i class="fa-regular fa-trash-can"></i></button></div>`; };
+  const readSoc = () => $$('#socList .soc-row').map((r) => ({ type: r.querySelector('[data-k=type]').value, handle: r.querySelector('[data-k=handle]').value.trim() })).filter((x, i, a) => x.handle && a.findIndex((y) => y.type === x.type && y.handle.toLowerCase() === x.handle.toLowerCase()) === i); /* baris kembar digabung */
   const lineRow = (v) => `<div class="row"><textarea class="textarea" rows="2">${esc(v)}</textarea><button type="button" class="btn btn-danger btn-xs" data-rmline aria-label="Hapus"><i class="fa-regular fa-trash-can"></i></button></div>`;
   const bankRow = (b) => `<div class="bank-row"><input class="input" placeholder="Bank" value="${esc(b.bank)}" data-k="bank"><input class="input" placeholder="No. rekening" value="${esc(b.number)}" data-k="number"><input class="input" placeholder="Atas nama" value="${esc(b.holder)}" data-k="holder"><button type="button" class="btn btn-danger btn-xs" data-rmbank aria-label="Hapus"><i class="fa-regular fa-trash-can"></i></button></div>`;
   async function load() {
@@ -14,6 +20,8 @@
     S = (res && res.data) || DB.settings();
     FIELDS.forEach((k) => (E[k].value = S[k] || ''));
     $('#banks').innerHTML = (S.banks || []).map(bankRow).join('');
+    const soc = Array.isArray(S.socials) ? S.socials : DB.socials(S).map((x) => ({ type: x.type, handle: x.handle }));
+    $('#socList').innerHTML = soc.map(socRow).join('');
   }
   function show(t) {
     $$('#tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
@@ -26,6 +34,11 @@
     if (e.target.closest('[data-rmbank]')) { if ($$('.bank-row').length <= 1) { toast('Minimal satu rekening pembayaran.', 'err'); return; } e.target.closest('.bank-row').remove(); }
     const al = e.target.closest('[data-addline]'); if (al) { $('#' + al.dataset.addline).insertAdjacentHTML('beforeend', lineRow('')); $('#' + al.dataset.addline).lastElementChild.querySelector('textarea').focus(); }
   });
+  $('#addSoc').addEventListener('click', () => { const used = readSoc().map((x) => x.type); const type = Object.keys(SOC).find((k) => !used.includes(k)) || 'link';
+    $('#socList').insertAdjacentHTML('beforeend', socRow({ type, handle: '' })); $('#socList').lastElementChild.querySelector('[data-k=handle]').focus(); });
+  $('#socList').addEventListener('click', (e) => { const b = e.target.closest('[data-rmsoc]'); if (b) b.closest('.soc-row').remove(); });
+  $('#socList').addEventListener('change', (e) => { const sel = e.target.closest('[data-k=type]'); if (!sel) return; const P = SOC[sel.value]; const row = sel.closest('.soc-row');
+    row.querySelector('.soc-ic').innerHTML = `<i class="${P.icon}"></i>`; row.querySelector('[data-k=handle]').placeholder = P.ph; });
   $('#addBank').addEventListener('click', () => $('#banks').insertAdjacentHTML('beforeend', bankRow({ bank: '', number: '', holder: S.storeName })));
   $('#revert').addEventListener('click', () => { load(); toast('Perubahan dibatalkan.'); });
   F.addEventListener('submit', async (e) => {
@@ -38,6 +51,9 @@
     /* Server hanya mengirim 8 kolom profil toko: gabungkan dengan pengaturan lengkap supaya ketentuan, kebijakan, dll. tidak hilang */
     const next = Object.assign({}, DB.settings(), S, { banks });
     FIELDS.forEach((k) => (next[k] = E[k].value.trim()));
+    next.socials = readSoc();
+    const first = (t) => (next.socials.find((x) => x.type === t) || {}).handle || '';
+    next.instagram = first('instagram'); next.tiktok = first('tiktok');
     const btn = F.querySelector('[type="submit"]');
     const r = await Api.busy(btn, () => Api.try('POST', 'api/admin/pengaturan', next, () => DB.saveSettings(next)), 'Menyimpan…');
     if (r && r.ok) {

@@ -168,6 +168,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/sync/{collection}', [SyncController::class, 'sync'])->name('api.sync');
 });
 
+// Unggah gambar slide hero beranda (Konfigurasi owner)
+Route::post('/api/owner/hero-gambar', [\App\Http\Controllers\Annapurna\HeroImageController::class, 'store'])
+    ->middleware(['auth', 'role:owner', 'throttle:30,1'])->name('api.owner.hero-gambar');
+// Unggah foto barang: foto utama, foto tambahan (maks. 8) & foto per varian (Data Barang)
+Route::post('/api/staff/gambar', [\App\Http\Controllers\Annapurna\HeroImageController::class, 'storeProduct'])
+    ->middleware(['auth', 'role:admin,owner', 'throttle:60,1'])->name('api.staff.gambar');
+
 // API Admin (Pengaturan Toko, Keuangan, & Restock)
 Route::prefix('api/admin')->name('api.admin.')->middleware(['auth', 'role:admin,owner'])->group(function () {
     Route::get('/pengaturan', [AdminController::class, 'getSettings'])->name('pengaturan.get');

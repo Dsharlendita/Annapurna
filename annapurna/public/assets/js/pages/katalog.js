@@ -26,11 +26,13 @@
     drawCats();
     let list = DB.products().filter((p) => (state.mode === 'rent' ? p.rent : p.price));
     if (state.cat !== 'all') list = list.filter((p) => p.cat === state.cat);
-    const brandsHere = [...new Set(list.map((p) => p.brand).filter(Boolean))].sort();
-    [...state.brands].forEach((b) => { if (!brandsHere.includes(b)) state.brands.delete(b); });
+    /* Merek digabung tanpa membedakan huruf besar/kecil ("EIGER" = "Eiger") */
+    const bk = (b) => String(b || '').trim().toLowerCase();
+    const brandsHere = []; list.forEach((p) => { const b = String(p.brand || '').trim(); if (b && !brandsHere.some((x) => bk(x) === bk(b))) brandsHere.push(b); }); brandsHere.sort((a, b) => a.localeCompare(b, 'id'));
+    [...state.brands].forEach((b) => { if (!brandsHere.some((x) => bk(x) === bk(b))) state.brands.delete(b); });
     $('#brandBox').hidden = brandsHere.length < 2;
-    $('#brandList').innerHTML = brandsHere.map((b) => `<label class="check"><input type="checkbox" data-brand="${esc(b)}" ${state.brands.has(b) ? 'checked' : ''}> ${esc(b)} <small>${list.filter((p) => p.brand === b).length}</small></label>`).join('');
-    if (state.brands.size) list = list.filter((p) => state.brands.has(p.brand));
+    $('#brandList').innerHTML = brandsHere.map((b) => `<label class="check"><input type="checkbox" data-brand="${esc(b)}" ${[...state.brands].some((x) => bk(x) === bk(b)) ? 'checked' : ''}> ${esc(b)} <small>${list.filter((p) => bk(p.brand) === bk(b)).length}</small></label>`).join('');
+    if (state.brands.size) { const want = [...state.brands].map(bk); list = list.filter((p) => want.includes(bk(p.brand))); }
     const q = state.q;
     const found = UI.searchProducts(list, q); list = found.list;
     const hasDates = state.mode === 'rent' && state.start && state.end && state.end > state.start;

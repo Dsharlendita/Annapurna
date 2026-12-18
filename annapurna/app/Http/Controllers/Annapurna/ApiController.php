@@ -434,11 +434,20 @@ class ApiController extends Controller
                         'items' => "Stok {$product->name} tinggal {$product->stock}.",
                     ]);
                 }
+                $size = isset($it['size']) && $it['size'] !== '' ? mb_substr((string) $it['size'], 0, 100) : null;
+                // Harga per varian (bila diisi di form barang); selain itu harga jual barang
                 $price = $product->sale_price ?: 0;
+                if ($size !== null && is_array($product->variant_data)) {
+                    foreach ($product->variant_data['options'] ?? [] as $o) {
+                        if ((string) ($o['name'] ?? '') === $size && (int) ($o['price'] ?? 0) > 0) {
+                            $price = (int) $o['price'];
+                            break;
+                        }
+                    }
+                }
                 $lineSubtotal = $price * $qty;
                 $subtotal += $lineSubtotal;
 
-                $size = isset($it['size']) && $it['size'] !== '' ? mb_substr((string) $it['size'], 0, 100) : null;
                 $itemsData[] = [
                     'product_id' => $product->id,
                     'product_name' => $product->name,

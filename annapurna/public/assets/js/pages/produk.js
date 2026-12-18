@@ -11,7 +11,9 @@
   const st = DB.settings();
   let mode = param('mode') === 'beli' && p.price ? 'buy' : p.rent ? 'rent' : 'buy';
   /* Galeri hanya berisi foto barang ini sendiri (bukan foto barang lain di kategori yang sama, supaya tidak menyesatkan) */
-  const gallery = [p.img, ...(p.gallery || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 4);
+  /* Foto geser: foto utama + maks. 8 foto lain, lalu foto varian (mis. per warna) yang belum ada di situ */
+  const gallery = [p.img, ...(p.gallery || [])].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 9);
+  const slides = [...gallery, ...Object.values((DB.hasVariant(p) && p.variant.imgs) || {})].filter((v, i, a) => v && a.indexOf(v) === i);
 
   const detailRows = [
     ['Merek', p.brand], ['Kode barang', p.sku], ['Kategori', cat.name], ['Warna', p.color], ['Bahan', p.material], ['Berat', p.weight], ['Ukuran / kapasitas', p.dimension],
@@ -22,27 +24,35 @@
   ].filter(([, v]) => v).map(([k, v]) => [k, esc(v)]);
   const alts = p.brand ? DB.products().filter((x) => x.id !== p.id && x.cat === p.cat && x.brand && x.brand !== p.brand && (p.rent ? x.rent : x.price)).slice(0, 4) : [];
   const stx = DB.settings();
+  /* Info penting: ringkas & hanya di satu tempat (ketentuan lengkap ada di halaman Ketentuan) */
   const infoRows = (p.rent ? [
-    ['fa-id-card', 'Bawa identitas asli', 'KTP / KTM / SIM asli dititipkan sebagai jaminan selama masa sewa.'],
-    ['fa-wallet', `DP ${stx.dpPercent}% saat booking`, `Sisanya dilunasi saat mengambil barang. Pembayaran: ${stx.banks.map((b) => b.bank).join(', ')} atau QRIS.`],
-    ['fa-store', 'Ambil & kembalikan di toko', `${esc(stx.hours)}. Tidak ada layanan antar.`],
-    ['fa-calendar-days', 'Durasi sewa', (stx.durations || []).map((d) => `${esc(d.name)}: ${esc(d.note.toLowerCase())}`).join(' · ') || 'Per malam, kegiatan 3 hari, atau ekspedisi 5 hari.'],
-    ['fa-clock', 'Batas pengembalian', `Tanggal kembali${stx.lateAfterReturnTime ? `, paling lambat pukul ${esc(String(stx.returnTime).replace(':', '.'))} WIB (jam tutup toko)` : ''}. Terlambat dikenakan biaya ${esc(DB.lateFeeText())}.`],
-    ['fa-soap', 'Sewa bersih, kembali kotor', 'Biar kami yang membersihkan. Kamu cukup memakainya dengan happy tanpa harus mencuci.'],
-    ['fa-rotate-left', 'Pembatalan', `Batal paling lambat H-${stx.cancelDays}: DP dikembalikan ${stx.refundPercent ?? 100}%. Lewat dari itu DP hangus.`],
+    ['fa-id-card', 'Bawa identitas asli', 'KTP / KTM / SIM asli dititipkan selama masa sewa.'],
+    ['fa-wallet', `DP ${stx.dpPercent}% saat booking`, 'Sisanya dilunasi saat mengambil barang.'],
+    ['fa-clock', 'Batas pengembalian', `Tanggal kembali${stx.lateAfterReturnTime ? ` pukul ${esc(String(stx.returnTime).replace(':', '.'))} WIB` : ''}. Terlambat dikenakan biaya ${esc(DB.lateFeeText())}.`],
+    ['fa-rotate-left', 'Pembatalan', `Paling lambat H-${stx.cancelDays}: DP dikembalikan ${stx.refundPercent ?? 100}%. Lewat dari itu DP hangus.`],
   ] : [
-    ['fa-store', 'Ambil di toko', `${esc(stx.hours)}. Tunjukkan nota digital saat mengambil.`],
+    ['fa-store', 'Ambil di toko atau dikirim', `${esc(stx.hours)}. Tunjukkan nota digital saat mengambil.`],
     ['fa-wallet', 'Bayar penuh saat checkout', `${stx.banks.map((b) => b.bank).join(', ')} atau QRIS.`],
-  ]).concat(p.includes ? [['fa-box-open', 'Isi / kelengkapan', esc(p.includes)]] : [])
+]).concat(p.includes ? [['fa-box-open', 'Isi / kelengkapan', esc(p.includes)]] : [])
     .concat(DB.hasVariant(p) && p.dimension ? [['fa-ruler', 'Panduan ukuran', esc(p.dimension)]] : []);
   let selSize = null;
+  /* Breadcrumb & menu aktif ikut mode: dibuka dari Beli Alat → "Beli Alat", dari Sewa Alat → "Sewa Alat" */
+  const crumbs = () => { const buy = mode === 'buy'; const base = buy ? 'belanja' : 'katalog';
+    return `<a href="./">Beranda</a><span>/</span><a href="${base}">${buy ? 'Beli Alat' : 'Sewa Alat'}</a><span>/</span><a href="${base}?cat=${encodeURIComponent(p.cat)}">${esc(cat.name)}</a><span>/</span><span>${esc(p.name)}</span>`; };
+  const syncNav = () => { const key = mode === 'buy' ? 'belanja' : 'katalog';
+    document.querySelectorAll('.nav-links a, .drawer a').forEach((a) => { const h = (a.getAttribute('href') || '').split('?')[0].replace(/\/$/, ''); if (/(^|\/)(katalog|belanja)$/.test(h)) a.classList.toggle('active', h.endsWith(key)); });
+    document.querySelectorAll('#bnav a').forEach((a) => { const h = (a.getAttribute('href') || '').split('?')[0]; if (/(katalog|belanja)$/.test(h)) a.classList.toggle('on', h.endsWith(key)); });
+    const c = document.getElementById('pdCrumbs'); if (c) c.innerHTML = crumbs(); };
   root.innerHTML = `
-    <div class="crumbs dark"><a href="./">Beranda</a><span>/</span><a href="katalog">Produk</a><span>/</span><a href="katalog?cat=${p.cat}">${esc(cat.name)}</a><span>/</span><span>${esc(p.name)}</span></div>
+    <div class="crumbs dark" id="pdCrumbs">${crumbs()}</div>
     <div class="detail" style="margin-top:14px">
       <div>
         <div class="gallery">
-          <div class="main"><img id="mainImg" fetchpriority="high" src="${asset(gallery[0])}" alt="${esc(p.name)}">${(() => { const ab = DB.autoBadge(p, mode === 'buy' ? 'buy' : 'rent'); const ic = { terlaris: 'fa-fire', hampir: 'fa-hourglass-half', rating: 'fa-star', penuh: 'fa-ban' }; return ab ? `<span class="pc-badge auto ${ab.key} pd-badge-l" title="${esc(ab.title)}"><i class="fa-solid ${ic[ab.key]}"></i> ${ab.label}</span>` : ''; })()}${p.badge ? `<span class="pc-badge adm ${String(p.badge).toLowerCase()} pd-badge-r">${esc(p.badge)}</span>` : ''}</div>
-          <div class="thumbs" ${gallery.length > 1 ? '' : 'hidden'}>${gallery.map((g, i) => `<button class="${i === 0 ? 'active' : ''}" data-img="${asset(g)}" aria-label="Foto ${i + 1}"><img loading="lazy" decoding="async" src="${asset(g)}" alt=""></button>`).join('')}</div>
+          <div class="main pg" id="pg" ${slides.length > 1 ? 'tabindex="0" aria-roledescription="carousel" aria-label="Foto barang, geser untuk melihat foto lain"' : ''}>
+            <div class="pg-track" id="pgTrack">${slides.map((g, i) => `<div class="pg-slide" aria-hidden="${i ? 'true' : 'false'}"><img ${i ? 'loading="lazy" decoding="async"' : 'id="mainImg" fetchpriority="high"'} src="${asset(g)}" alt="${esc(p.name)}${i ? ' · foto ' + (i + 1) : ''}" draggable="false"></div>`).join('')}</div>
+            ${slides.length > 1 ? `<button type="button" class="pg-nav prev" id="pgPrev" aria-label="Foto sebelumnya"><i class="fa-solid fa-chevron-left"></i></button><button type="button" class="pg-nav next" id="pgNext" aria-label="Foto berikutnya"><i class="fa-solid fa-chevron-right"></i></button>
+            <span class="pg-count" id="pgCount">1/${slides.length}</span><div class="pg-dots" id="pgDots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}${(() => { const ab = DB.autoBadge(p, mode === 'buy' ? 'buy' : 'rent'); const ic = { terlaris: 'fa-fire', hampir: 'fa-hourglass-half', rating: 'fa-star', penuh: 'fa-ban' }; return ab ? `<span class="pc-badge auto ${ab.key} pd-badge-l" title="${esc(ab.title)}"><i class="fa-solid ${ic[ab.key]}"></i> ${ab.label}</span>` : ''; })()}${p.badge ? `<span class="pc-badge adm ${String(p.badge).toLowerCase()} pd-badge-r">${esc(p.badge)}</span>` : ''}</div>
+          <div class="thumbs" ${slides.length > 1 ? '' : 'hidden'}>${slides.map((g, i) => `<button class="${i === 0 ? 'active' : ''}" data-img="${asset(g)}" data-i="${i}" aria-label="Foto ${i + 1}"><img loading="lazy" decoding="async" src="${asset(g)}" alt=""></button>`).join('')}</div>
         </div>
         <div class="calendar" id="calBox"></div>
       </div>
@@ -52,38 +62,74 @@
         <div class="meta">${stars(p.rating, false)}<a href="#ulasan" class="link" style="font-size:inherit">${p.reviews ? `${Number(p.rating).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} · ${p.reviews} ulasan` : 'Belum ada ulasan'}</a></div>
         <div class="price-box">
           ${p.rent ? Rules.tierRows(Rules.productTiers(p)).filter((x) => x.price).map((x) => `<div><small>${esc(x.name)}</small><span class="pb-val"><strong>${rupiah(x.price)}</strong>${x.days === 1 ? '<small>/ malam</small>' : ''}</span></div>`).join('') : ''}
-          ${p.price ? `<div><small>Harga beli</small><strong>${rupiah(p.price)}</strong></div>` : ''}
+          ${p.price ? `<div><small>Harga beli</small><strong id="buyPriceTop">${UI.priceText(p)}</strong></div>` : ''}
         </div>
         <p style="color:var(--ink-2)">${esc(p.desc || '')}</p>
         <ul class="spec-list">${(p.specs || []).map((s) => `<li><i class="fa-solid fa-check"></i>${esc(s)}</li>`).join('')}</ul>
-        ${DB.isVar2(p) ? `<p class="size-note"><i class="fa-solid fa-ruler"></i> Tersedia ${DB.variantAxes(p).map((x) => `${esc(x.label.replace(/\s*\(.*\)/, '').toLowerCase())}: <b>${esc(x.values.join(', '))}</b>`).join(' · ')}. Pilih ${esc(DB.variantLabel(p).toLowerCase())} di bawah.</p>`
-          : DB.hasVariant(p) ? `<p class="size-note"><i class="fa-solid fa-ruler"></i> Tersedia ${esc(p.variant.label.toLowerCase())}: <b>${esc(p.variant.options.map((o) => o.name.replace(/\s*\(.*\)/, '')).join(', '))}</b>. Pilih ukuran di bawah.</p>` : ''}
 
-        <div class="mode-switch" role="tablist">
-          <button data-m="rent" class="${p.rent ? '' : 'na'}"><i class="fa-solid fa-campground"></i> Sewa${p.rent ? '' : '<em>Tidak tersedia</em>'}</button>
-          <button data-m="buy" class="${p.price ? '' : 'na'}"><i class="fa-solid fa-bag-shopping"></i> Beli${p.price ? '' : '<em>Tidak tersedia</em>'}</button>
-        </div>
+        ${p.rent && p.price ? `<div class="mode-switch" role="tablist">
+          <button data-m="rent"><i class="fa-solid fa-campground"></i> Sewa</button>
+          <button data-m="buy"><i class="fa-solid fa-bag-shopping"></i> Beli</button>
+        </div>` : ''}
         <div id="orderBox"></div>
       </div>
     </div>
 
-    <div class="card info-rent" style="margin-top:36px"><div class="card-title"><i class="fa-solid fa-circle-info"></i> Info penting sebelum ${p.rent ? 'sewa' : 'beli'}</div><ul class="ir-list">${infoRows.map(([ic, t, d]) => `<li><span class="ir-ic"><i class="fa-solid ${ic}"></i></span><div><b>${t}</b><small>${d}</small></div></li>`).join('')}</ul></div>
+    <div class="card info-rent" id="ketentuan" style="margin-top:36px"><div class="card-title"><i class="fa-solid fa-circle-info"></i> Info penting sebelum ${p.rent ? 'sewa' : 'beli'}</div><ul class="ir-list">${infoRows.map(([ic, t, d]) => `<li><span class="ir-ic"><i class="fa-solid ${ic}"></i></span><div><b>${t}</b><small>${d}</small></div></li>`).join('')}</ul><a class="link" href="ketentuan" style="display:inline-block;margin-top:12px;font-size:14px">Baca ketentuan lengkap <i class="fa-solid fa-arrow-right"></i></a></div>
     ${alts.length ? `<div class="card alt-brands" style="margin-top:36px"><div class="card-title"><i class="fa-solid fa-code-compare"></i> Pilihan merek lain untuk ${esc(cat.name.toLowerCase())}</div><div class="alt-list">${alts.map((x) => `<a class="alt-it" href="produk?id=${x.id}"><img loading="lazy" decoding="async" src="${asset(x.img)}" alt=""><span><small>${esc(x.brand)}</small><b>${esc(x.name)}</b><em>${x.rent ? `${rupiah(x.rent)}/malam` : rupiah(x.price)}${x.attrs && x.attrs['at-kapasitas'] ? ` · ${esc(x.attrs['at-kapasitas'])}` : ''}</em></span></a>`).join('')}</div></div>` : ''}
     ${detailRows.length ? `<div class="card prod-detail" style="margin-top:36px"><div class="card-title"><i class="fa-solid fa-list-check"></i> Detail produk</div><table class="spec-tbl">${detailRows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table></div>` : ''}
-    <details class="card terms-fold" id="ketentuan" style="margin-top:${detailRows.length ? 18 : 36}px"><summary><span class="card-title" style="margin:0"><i class="fa-solid fa-file-lines"></i> Ketentuan lengkap &amp; kebijakan pembatalan</span><i class="fa-solid fa-chevron-down tf-chev"></i></summary>
-      <div class="grid-2 tf-in"><div><h4 class="tf-h">Ketentuan sewa</h4><ul style="list-style:disc;padding-left:18px;color:var(--ink-2);font-size:14px">${st.rentalTerms.map((t) => `<li style="margin-bottom:6px">${esc(t)}</li>`).join('')}</ul></div>
-        <div><h4 class="tf-h">Kebijakan pembatalan</h4><ul style="list-style:disc;padding-left:18px;color:var(--ink-2);font-size:14px">${st.cancelPolicy.map((t) => `<li style="margin-bottom:6px">${esc(t)}</li>`).join('')}</ul></div></div>
-    </details>
 
     <section class="card rv-sec" id="ulasan" style="margin-top:18px"></section>
 
     <div class="sec-head" style="margin-top:48px"><h2 class="sec-title">Alat lain yang sering disewa bersama</h2><a class="link" href="katalog">Lihat semua <i class="fa-solid fa-arrow-right"></i></a></div>
     <div class="prod-grid cols-4" id="related"></div>`;
 
-  $$('.thumbs button').forEach((b) => b.addEventListener('click', () => { $('#mainImg').src = b.dataset.img; $$('.thumbs button').forEach((x) => x.classList.toggle('active', x === b)); }));
+  /* ---- Galeri geser: jari / mouse (geser), panah, tombol keyboard ← →, gambar kecil, titik penanda ---- */
+  let pgI = 0; const N = slides.length; const track = $('#pgTrack'), pgEl = $('#pg');
+  function pgGo(i, anim = true) {
+    pgI = Math.max(0, Math.min(N - 1, i)); if (!track) return;
+    track.style.transition = anim ? '' : 'none'; track.style.transform = `translate3d(${-pgI * 100}%, 0, 0)`;
+    track.querySelectorAll('.pg-slide').forEach((s0, k) => s0.setAttribute('aria-hidden', k === pgI ? 'false' : 'true'));
+    $$('.thumbs button').forEach((x) => x.classList.toggle('active', +x.dataset.i === pgI));
+    const at = $('.thumbs button.active'); if (at && at.scrollIntoView && at.parentElement.scrollWidth > at.parentElement.clientWidth) at.parentElement.scrollTo({ left: at.offsetLeft - 8, behavior: 'smooth' });
+    if ($('#pgCount')) $('#pgCount').textContent = `${pgI + 1}/${N}`;
+    $$('#pgDots i').forEach((d, k) => d.classList.toggle('on', k === pgI));
+    if ($('#pgPrev')) { $('#pgPrev').disabled = pgI === 0; $('#pgNext').disabled = pgI === N - 1; }
+  }
+  $$('.thumbs button').forEach((b) => b.addEventListener('click', () => pgGo(+b.dataset.i)));
+  if (N > 1 && track) {
+    $('#pgPrev').addEventListener('click', () => pgGo(pgI - 1)); $('#pgNext').addEventListener('click', () => pgGo(pgI + 1));
+    pgEl.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); pgGo(pgI - 1); } if (e.key === 'ArrowRight') { e.preventDefault(); pgGo(pgI + 1); } });
+    let x0 = null, y0 = 0, dx = 0, drag = false, lock = null;
+    pgEl.addEventListener('pointerdown', (e) => { if (e.target.closest('.pg-nav, .pc-badge')) return; x0 = e.clientX; y0 = e.clientY; dx = 0; drag = false; lock = null; });
+    pgEl.addEventListener('pointermove', (e) => {
+      if (x0 == null) return; dx = e.clientX - x0; const dy = e.clientY - y0;
+      if (lock == null && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) lock = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; /* geser naik-turun tetap menggulir halaman */
+      if (lock !== 'x') return; drag = true; pgEl.classList.add('dragging');
+      const edge = (pgI === 0 && dx > 0) || (pgI === N - 1 && dx < 0) ? 0.35 : 1; /* mentok di ujung: terasa "berat" */
+      track.style.transition = 'none'; track.style.transform = `translate3d(calc(${-pgI * 100}% + ${dx * edge}px), 0, 0)`;
+    });
+    const end = () => { if (x0 == null) return; const w = pgEl.clientWidth || 1; x0 = null; pgEl.classList.remove('dragging');
+      if (drag) pgGo(Math.abs(dx) > w * 0.18 ? pgI + (dx < 0 ? 1 : -1) : pgI); };
+    pgEl.addEventListener('pointerup', end); pgEl.addEventListener('pointercancel', end); pgEl.addEventListener('pointerleave', end);
+    pgEl.addEventListener('click', (e) => { if (drag) { e.preventDefault(); e.stopPropagation(); drag = false; } }, true);
+    pgGo(0, false);
+  }
+  /* Foto per varian (mis. per warna): saat customer memilih, foto utama berganti ke foto varian itu */
+  const VI = (DB.hasVariant(p) && p.variant.imgs) || {};
+  if (Object.keys(VI).length) {
+    const syncVarImg = () => {
+      const on = document.querySelector('.size-pick button.on[data-size]'); if (!on) return;
+      const v1 = String(DB.vParts(p, on.dataset.size)[+p.variant.imgAxis === 2 ? 1 : 0]); const src = VI[v1]; /* imgAxis 2 = foto dipasang di varian kedua */ if (!src) return;
+      const k = slides.indexOf(src); if (k >= 0) pgGo(k); /* geser ke foto varian yang dipilih */
+    };
+    document.addEventListener('click', (e) => { if (e.target.closest('.size-pick [data-size]')) setTimeout(syncVarImg, 0); });
+    setTimeout(syncVarImg, 60); /* pilihan awal (otomatis) juga langsung menampilkan foto variannya */
+  }
 
   const box = $('#orderBox');
   function drawOrder() {
+    syncNav();
     $$('.mode-switch button').forEach((b) => b.classList.toggle('active', b.dataset.m === mode));
     /* Mode yang tidak tersedia untuk barang ini: tampilkan pemberitahuan + barang serupa yang tersedia */
     if ((mode === 'rent' && !p.rent) || (mode === 'buy' && !p.price)) {
@@ -116,9 +162,6 @@
         <div id="dDur"></div><div id="dHint"></div>
         <div class="field"><label>Jumlah</label><div class="qty"><button type="button" data-q="-1" aria-label="Kurangi"><i class="fa-solid fa-minus"></i></button><input id="dQty" type="number" min="1" value="1" aria-label="Jumlah"><button type="button" data-q="1" aria-label="Tambah"><i class="fa-solid fa-plus"></i></button></div></div>
         <div class="avail-msg" id="dAvail"></div>
-        ${DB.hasVariant(p) ? `<div class="pick-box" id="dPickBox"><div class="pick-box-h"><span class="ic"><i class="fa-solid fa-layer-group"></i></span><div><b>Butuh lebih dari 1 ${esc(DB.variantLabel(p).toLowerCase())}?</b><small id="dPickSub">Contoh: 2 pasang ukuran 42 Hitam + 1 pasang ukuran 40 Merah, sekali booking.</small></div></div>
-          <details class="pick-how"><summary>Cara pakai</summary><ol class="pick-steps" id="dPickSteps"><li>Pilih ${esc(DB.variantLabel(p).toLowerCase())} di atas, serta jumlahnya</li><li>Tekan tombol <b>Tambahkan ke daftar sewa</b></li><li>Ulangi untuk pilihan lain, lalu tekan <b>Sewa sekarang</b></li></ol></details>
-          <button type="button" class="btn btn-outline btn-block" id="dPickAdd"><i class="fa-solid fa-plus"></i> <span>Tambahkan ke daftar sewa</span></button><div id="dPicks"></div></div>` : ''}
         <div class="card" style="padding:16px;margin-top:14px">
           <div class="kv"><span>Harga sewa</span><span id="dLine"></span></div>
           <div class="kv total"><span>Total sewa</span><span id="dTotal"></span></div>
@@ -188,7 +231,7 @@
       const add = () => { if (!calc()) return false; DB.setTrip(s.value, e.value);
         const L = picks.length ? picks : [{ size: selSize, qty: +q.value }];
         L.forEach((x) => Cart.add(Object.assign({ type: 'rent', kind: 'product', refId: p.id, qty: x.qty, start: s.value, end: e.value }, x.size ? { size: x.size } : {}))); return L; };
-      $('#dCart').addEventListener('click', () => { const L = add(); if (!L) return; toast(L.length > 1 ? `${L.length} pilihan ${esc(p.name)} (${L.reduce((a, x) => a + x.qty, 0)} unit) masuk ke keranjang sewa.` : `${esc(DB.variantName(p, L[0].size))} masuk ke keranjang sewa.`); if (picks.length) { picks.length = 0; calc(); } });
+      $('#dCart').addEventListener('click', () => { const L = add(); if (!L) return; toast(`${esc(DB.variantName(p, L[0].size))} masuk ke keranjang.${DB.hasVariant(p) ? ` Butuh ${esc(DB.variantLabel(p).toLowerCase())} lain? Pilih lalu tambah lagi.` : ''}`); if (picks.length) { picks.length = 0; calc(); } });
       /* Sewa sekarang: langsung ke checkout (tanpa mampir ke keranjang) */
       $('#dNow').addEventListener('click', () => add() && (location.href = UI.url('checkout')));
       if ($('#dPickAdd')) {
@@ -200,6 +243,8 @@
       }
       if (!$('#stickyBuy')) { document.body.insertAdjacentHTML('beforeend', '<div class="sticky-buy" id="stickyBuy"><div><b></b><small></small></div><button class="btn btn-primary" type="button">Sewa sekarang <i class="fa-solid fa-arrow-right"></i></button></div>'); document.body.classList.add('has-sticky'); }
       $('#stickyBuy button').addEventListener('click', () => { if (!$('#dNow').disabled) $('#dNow').click(); else box.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+      /* Tombol melayang di bawah hanya muncul saat tombol Sewa sekarang di halaman tidak terlihat (tidak dobel) */
+      if ('IntersectionObserver' in window) { const io = new IntersectionObserver(([en]) => { const sb = $('#stickyBuy'); if (sb) sb.classList.toggle('sb-hide', en.isIntersecting); }); io.observe($('#dNow')); }
       window.__setStart = (d) => { s.value = d; s.dispatchEvent(new Event('change')); calc(); };
       calc();
     } else {
@@ -210,13 +255,13 @@
       box.innerHTML = `
         <div id="bSize">${UI.sizePicker(p, bList, selSize)}</div>
         <div class="field"><label>Jumlah</label><div class="qty"><button type="button" data-q="-1" aria-label="Kurangi"><i class="fa-solid fa-minus"></i></button><input id="bQty" type="number" min="1" value="1" aria-label="Jumlah"><button type="button" data-q="1" aria-label="Tambah"><i class="fa-solid fa-plus"></i></button></div><span class="hint" id="bStock">Stok tersedia: ${stockNow()} unit</span></div>
-        <div class="card" style="padding:16px"><div class="kv total" style="border:0;margin:0;padding:0"><span>Subtotal</span><span id="bTotal">${rupiah(p.price)}</span></div></div>
+        <div class="card" style="padding:16px"><div class="kv total" style="border:0;margin:0;padding:0"><span>Subtotal</span><span id="bTotal">${rupiah(DB.priceOf(p, selSize))}</span></div></div>
         <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">
           <button class="btn btn-outline" id="bCart" style="flex:1" ${p.stock ? '' : 'disabled'}><i class="fa-solid fa-cart-plus"></i> Tambah ke keranjang</button>
           <button class="btn btn-primary" id="bNow" style="flex:1" ${p.stock ? '' : 'disabled'}>Beli sekarang <i class="fa-solid fa-arrow-right"></i></button>
         </div>`;
       const q = $('#bQty');
-      const calc = () => { const st0 = stockNow(); const v = Math.min(Math.max(1, st0), Math.max(1, +q.value || 1)); q.value = v; $('#bTotal').textContent = rupiah(v * p.price); $('#bStock').textContent = `Stok tersedia: ${st0} unit${selSize ? ` (ukuran ${selSize.replace(/\s*\(.*\)/, '')})` : ''}`; $('#bCart').disabled = $('#bNow').disabled = !st0; };
+      const calc = () => { const st0 = stockNow(); const v = Math.min(Math.max(1, st0), Math.max(1, +q.value || 1)); q.value = v; const up = DB.priceOf(p, selSize); $('#bTotal').textContent = rupiah(v * up); if (DB.hasVariant(p) && selSize && $('#buyPriceTop')) $('#buyPriceTop').textContent = rupiah(up); $('#bStock').textContent = `Stok tersedia: ${st0} unit${selSize ? ` (ukuran ${selSize.replace(/\s*\(.*\)/, '')})` : ''}`; $('#bCart').disabled = $('#bNow').disabled = !st0; };
       $('#bSize').addEventListener('click', (ev) => { const b = ev.target.closest('[data-size]'); if (b && !b.disabled) { selSize = b.dataset.size; $('#bSize').innerHTML = UI.sizePicker(p, bList, selSize); calc(); } });
       $$('[data-q]', box).forEach((b) => b.addEventListener('click', () => { q.value = (+q.value || 1) + +b.dataset.q; calc(); }));
       q.addEventListener('change', calc);
@@ -296,4 +341,3 @@
     place(); if (mq.addEventListener) mq.addEventListener('change', place); else mq.addListener(place);
   })();
 })();
-

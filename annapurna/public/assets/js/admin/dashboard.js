@@ -127,7 +127,7 @@
     const tcnt = tierCount(todo);
     $('#actSub').innerHTML = todo.length ? `${todo.length} tugas · <b class="t-urgent">${tcnt.urgent} mendesak</b> · ${tcnt.today} hari ini · ${tcnt.check} perlu dicek` : 'Tidak ada tugas tertunda.';
     $('#actFilter').innerHTML = [['all', 'Semua', todo.length], ...TIERS.map(([k, l]) => [k, l, tcnt[k]])].map(([k, l, n]) => `<button type="button" class="ac-f ${k} ${k === 'urgent' && n ? 'has' : ''} ${ACT_F === k ? 'on' : ''}" data-f="${k}" aria-pressed="${ACT_F === k}">${l} <b>${n}</b></button>`).join('');
-    $('#todayChips').innerHTML = [['Diambil hari ini', pickToday, 'pengembalian'], ['Antar & jemput', svcToday.filter((e) => !e.tent).length, '#svcSec'], ['Bongkar pasang', svcToday.filter((e) => e.tent).length, '#svcSec'], ['Kembali hari ini', dueToday, 'pengembalian'], ['Terlambat', late, 'booking', 1], ['DP perlu dicek', verif, 'booking?tab=menunggu_konfirmasi']]
+    $('#todayChips').innerHTML = [['Menunggu diambil', pickToday, 'pengembalian'], ['Antar & jemput', svcToday.filter((e) => !e.tent).length, '#svcSec'], ['Bongkar pasang', svcToday.filter((e) => e.tent).length, '#svcSec'], ['Kembali hari ini', dueToday, 'pengembalian'], ['Terlambat', late, 'pengembalian', 1], ['DP perlu dicek', verif, 'booking?tab=menunggu_konfirmasi']]
       .map(([l, n, href, bad]) => `<a class="tc ${n ? (bad ? 'bad' : '') : 'zero'}" href="${href}"><b>${n}</b><span>${l}</span></a>`).join('');
     $('#todo').innerHTML = taskGroups(todo, 'sewa', ACT_F) || actEmpty('Semua beres untuk saat ini.', 'Tugas baru akan muncul di sini otomatis.');
 

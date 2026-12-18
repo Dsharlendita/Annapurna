@@ -84,6 +84,18 @@ class SyncController extends Controller
         abort_unless(in_array($this->user()->role, self::STAFF, true), 403, 'Hanya staff yang boleh mengubah data ini.');
     }
 
+    /** Jalur gambar yang aman untuk disimpan: data URL baru → file; jalur assets/ atau storage/ yang sudah ada → apa adanya; lainnya ditolak. */
+    private function imagePath(mixed $g, string $dir): ?string
+    {
+        if (! is_string($g) || $g === '') {
+            return null;
+        }
+        if (str_starts_with($g, 'data:image/')) {
+            return $this->storeImage($g, $dir);
+        }
+        return preg_match('#^(assets/img|storage)/[A-Za-z0-9._/-]+$#', $g) ? $g : null;
+    }
+
     /** Gambar baru dari tampilan dikirim sebagai data URL; simpan sebagai file di storage/public. */
     private function storeImage(?string $img, string $dir): ?string
     {
@@ -143,6 +155,21 @@ class SyncController extends Controller
             }
             $attrs = FeData::fromFeProduct($x);
             $attrs['img'] = $this->storeImage($attrs['img'], 'products');
+            // Foto tambahan (maks. 8) & foto per varian: data URL disimpan jadi file, selain itu hanya jalur gambar yang dikenal
+            $attrs['images'] = $attrs['images'] ? array_values(array_filter(array_map(fn ($g) => $this->imagePath($g, 'products'), $attrs['images']))) ?: null : null;
+            if (is_array($attrs['variant_data']) && isset($attrs['variant_data']['imgs'])) {
+                $vi = [];
+                foreach (array_slice((array) $attrs['variant_data']['imgs'], 0, 60, true) as $k => $g) {
+                    if (($g = $this->imagePath($g, 'products')) !== null) {
+                        $vi[(string) $k] = $g;
+                    }
+                }
+                if ($vi) {
+                    $attrs['variant_data']['imgs'] = $vi;
+                } else {
+                    unset($attrs['variant_data']['imgs']);
+                }
+            }
             $p = Product::whereKey($attrs['id'])->lockForUpdate()->first();
             // Stok dikirim sebagai selisih dari angka server terakhir yang dilihat tampilan,
             // jadi penjualan online yang sudah mengurangi stok di server tidak tertimpa.
@@ -476,12 +503,58 @@ class SyncController extends Controller
             if ($key === 'integration' && is_array($value)) {
                 unset($value['driveConnected'], $value['driveAccount']);   // diatur lewat tombol Hubungkan (server)
             }
+            if ($key === 'heroSlides') {
+                $value = $this->heroSlides($value);
+                if ($value === null) {
+                    $this->skipped[] = $key;
+                    continue;
+                }
+            }
             Setting::set($key, $value);
             $changed[] = $key;
         }
         if ($changed) {
             Audit::log('konfigurasi', 'Mengubah pengaturan: ' . implode(', ', $changed));
         }
+    }
+
+    /**
+     * Slide hero beranda: hanya kolom yang dikenal, teks dibatasi, gambar baru (data URL) disimpan sebagai file di storage/public/hero.
+     * Gambar yang gagal disimpan kembali ke gambar sebelumnya (tidak pernah menyimpan data URL mentah ke pengaturan).
+     */
+    private function heroSlides(mixed $value): ?array
+    {
+        if (! is_array($value)) {
+            return null;
+        }
+        $prev = [];
+        foreach (\App\Support\HeroSlides::all() as $p) {
+            $prev[$p['id']] = $p;
+        }
+        $limits = ['eyebrow' => 40, 'title' => 70, 'text' => 200, 'cta' => 30];
+        $out = [];
+        foreach (array_slice($value, 0, 6) as $s) {
+            if (! is_array($s) || empty($s['id']) || ! isset($prev[$s['id']])) {
+                continue;
+            }
+            $id = $s['id']; $row = ['id' => $id, 'on' => ! empty($s['on'])];
+            $row['to'] = isset(\App\Support\HeroSlides::TARGETS[$s['to'] ?? '']) ? $s['to'] : $prev[$id]['to'];
+            $row['pos'] = in_array($s['pos'] ?? '', ['left', 'center', 'right'], true) ? $s['pos'] : 'center';
+            foreach ($limits as $k => $max) {
+                $row[$k] = mb_substr(trim(strip_tags((string) ($s[$k] ?? ''))), 0, $max);
+            }
+            foreach (['img', 'imgM'] as $k) {
+                $img = $s[$k] ?? null;
+                if (is_string($img) && str_starts_with($img, 'data:image/')) {
+                    $img = $this->storeImage($img, 'hero');
+                } elseif (! is_string($img) || ! preg_match('#^(assets/img|storage/hero)/[A-Za-z0-9._/-]+$#', $img)) {
+                    $img = null;
+                }
+                $row[$k] = $img ?: $prev[$id][$k];
+            }
+            $out[] = $row;
+        }
+        return $out ?: null;
     }
 
     // ------------------------------------------------------------------ Histori aktivitas

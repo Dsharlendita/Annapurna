@@ -4,7 +4,7 @@
 @section('menu', 'penjualan')
 
 @section('content')
-  <p class="page-sub">Kelola pesanan pembelian alat outdoor: verifikasi pembayaran, kemas, siapkan untuk diambil di toko, hingga selesai.</p>
+  <p class="page-sub">Pesanan beli: verifikasi pembayaran, siapkan barang, sampai selesai.</p>
   <div class="stat-grid" id="stats"></div>
   <div class="tabs" id="tabs"></div>
   <div class="filters">

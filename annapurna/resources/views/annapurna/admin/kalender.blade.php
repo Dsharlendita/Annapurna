@@ -4,7 +4,7 @@
 @section('menu', 'kalender')
 
 @section('content')
-  <p class="page-sub">Lihat cepat stok setiap barang per tanggal untuk menjawab pertanyaan customer. Klik sel untuk melihat siapa yang menyewa.</p>
+  <p class="page-sub">Stok tiap barang per tanggal. Klik sel untuk melihat siapa yang menyewa.</p>
   <div class="filters">
     <div class="input-icon"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="q" placeholder="Cari barang…"></div>
     <select class="select" id="fCat"><option value="">Semua kategori</option></select>

@@ -5,7 +5,7 @@
 @section('owner_only', '1')
 
 @section('content')
-  <p class="page-sub">Setiap awal bulan sistem membuat rekap laporan bulan sebelumnya, menyimpannya ke Google Drive per tahun &amp; bulan, lalu mengirim email ringkasan beserta link folder ke Owner.</p>
+  <p class="page-sub">Rekap laporan bulanan otomatis ke Google Drive dan email Owner.</p>
   {{-- Status sungguhan dari server: Google Drive terhubung / belum, email aktif / belum --}}
   <div id="driveNotice" style="margin-bottom:16px"></div>
   <div class="grid-dash" style="grid-template-columns:1fr 1fr">

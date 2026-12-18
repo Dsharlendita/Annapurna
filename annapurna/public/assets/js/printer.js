@@ -38,7 +38,7 @@
   const recommended = () => ORDER.find((k) => MODES[k].ok()) || 'browser';
   const saved = () => { try { return !!localStorage.getItem(KEY); } catch (e) { return true; } };
   /* Panel admin di perangkat yang belum pernah diatur: cetak pertama langsung membuka penyambungan printer */
-  const firstTime = () => !saved() && !!document.getElementById('prnBtn') && recommended() !== 'browser';
+  const firstTime = () => !saved() && !!(document.getElementById('wmPrn') || document.getElementById('prnBtn')) && recommended() !== 'browser';
   const cols = (mm) => (+mm === 80 ? 48 : 32);
 
   /* ---------- Penyusun ESC/POS ---------- */
@@ -57,17 +57,20 @@
     });
     return out;
   };
-  function Doc(mm) {
+  /* preview = true: tidak menyusun byte ESC/POS, tapi baris HTML untuk pratinjau template di Konfigurasi (isi & tata letak sama persis) */
+  function Doc(mm, preview) {
     const W = cols(mm), B = [0x1b, 0x40, 0x1b, 0x74, 0x00]; /* reset + code page PC437 */
-    const raw = (...b) => { B.push(...b); return d; };
+    const raw = (...b) => { if (!preview) B.push(...b); return d; };
     const put = (s) => { enc.encode(ascii(s)).forEach((x) => B.push(x)); };
+    const P = { al: 0, b: 0, sz: 0, L: [] }; /* status & baris pratinjau */
+    const pvEsc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const d = {
       W,
       raw,
-      align: (n) => raw(0x1b, 0x61, n),
-      bold: (on) => raw(0x1b, 0x45, on ? 1 : 0),
-      size: (n) => raw(0x1d, 0x21, n), /* 0x00 normal · 0x01 tinggi 2x · 0x11 lebar & tinggi 2x */
-      line: (s = '') => { put(s); return raw(0x0a); },
+      align: (n) => { P.al = n; return raw(0x1b, 0x61, n); },
+      bold: (on) => { P.b = on ? 1 : 0; return raw(0x1b, 0x45, on ? 1 : 0); },
+      size: (n) => { P.sz = n; return raw(0x1d, 0x21, n); }, /* 0x00 normal · 0x01 tinggi 2x · 0x11 lebar & tinggi 2x */
+      line: (s = '') => { if (preview) { P.L.push({ t: ascii(s), al: P.al, b: P.b, sz: P.sz }); return d; } put(s); return raw(0x0a); },
       text: (s, w = W) => { wrap(s, w).forEach((l) => d.line(l)); return d; },
       center: (s, o = {}) => { d.align(1); if (o.bold) d.bold(1); if (o.size) d.size(o.size); d.text(s, o.size === 0x11 ? Math.floor(W / 2) : W); if (o.size) d.size(0); if (o.bold) d.bold(0); return d.align(0); },
       /* kiri–kanan dalam satu baris; bila tidak muat, teks kiri dibungkus dan nilai kanan di baris sendiri */
@@ -78,47 +81,221 @@
         if (o.tall) d.size(0); if (o.bold) d.bold(0); return d;
       },
       hr: (c = '-') => d.line(c.repeat(W)),
-      feed: (n = 1) => raw(0x1b, 0x64, n),
-      bytes: () => { d.feed(4); return Uint8Array.from(B); },
+      feed: (n = 1) => { if (preview) { for (let i = 0; i < n; i++) P.L.push({ t: '', al: 0, b: 0, sz: 0 }); return d; } return raw(0x1b, 0x64, n); },
+      bytes: () => {
+        if (!preview) { d.feed(4); return Uint8Array.from(B); }
+        /* Pratinjau: kertas putih selebar W huruf. Tinggi 2x = diregangkan tegak, lebar & tinggi 2x = huruf 2x lebih besar.
+           preview === 'print': untuk dialog cetak browser, huruf diskalakan agar W karakter pas selebar kertas (lebar huruf Courier = 0,6 em) */
+        const box = preview === 'print'
+          ? `width:100%;color:#000;font:${((mm === 80 ? 72 : 53) / (W * 0.6)).toFixed(2)}mm/1.32 'Courier New',monospace`
+          : `width:calc(${W}ch + 28px);max-width:100%;margin:0 auto;padding:14px;background:#fff;color:#111;border:1px solid #e3ded2;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.08);font:12.5px/1.45 'Courier New',monospace;overflow-x:auto`;
+        return `<div style="${box}">${P.L.map((l) => {
+          const big = l.sz === 0x11, tall = l.sz === 0x01;
+          const st = `white-space:pre;text-align:${l.al === 1 ? 'center' : 'left'};${l.b ? 'font-weight:700;' : ''}${big ? 'font-size:2em;line-height:1.2;' : ''}${tall ? 'transform:scaleY(1.8);margin:.45em 0;' : ''}`;
+          return `<div style="${st}">${pvEsc(l.t) || '&nbsp;'}</div>`;
+        }).join('')}</div>`;
+      },
     };
     return d;
   }
 
+  /* ---------- Status bayar untuk cap besar di struk ---------- */
+  /* Sewa: lunas / dp / none (belum bayar). Pembelian: lunas / unpaid. Laundry: lunas / unpaid. */
+  function payState(x, kind) {
+    const { Rules, Laundry } = window.Ann;
+    if (kind === 'laundry') return Laundry.paid(x) >= Laundry.total(x) ? 'lunas' : 'unpaid';
+    const paid = Rules.paidTotal(x), tot = +x.total || 0;
+    if (kind === 'sale') return x.paymentStatus === 'paid' || paid >= tot ? 'lunas' : 'unpaid';
+    return paid >= tot ? 'lunas' : paid > 0 ? 'dp' : 'none';
+  }
+  function stampText(x, kind, T) {
+    const s = payState(x, kind); T = Object.assign({ stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', stampUnpaid: 'BELUM LUNAS' }, T || {});
+    if (kind === 'rent') return s === 'lunas' ? T.stampLunas : s === 'dp' ? T.stampDp : T.stampNone;
+    if (kind === 'laundry') return s === 'lunas' ? T.stampLunas : T.stampUnpaid;
+    return T.stampLunas;
+  }
+
   /* ---------- Isi struk (sama dengan struk HTML di UI.printStruk / UI.ldStruk) ---------- */
-  function rentSaleDoc(x, kind, mm) {
+  /* Tanggal singkat untuk riwayat bayar: 17/12 09.15 */
+  const shortDT = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const p2 = (n) => String(n).padStart(2, '0'); return `${p2(t.getDate())}/${p2(t.getMonth() + 1)} ${p2(t.getHours())}.${p2(t.getMinutes())}`; };
+  /* Judul bagian: tebal, diapit garis */
+  const section = (d, t) => d.bold(1).line(t).bold(0);
+  const signBox = (d, a, b) => { const half = Math.floor((d.W - 2) / 2); d.feed(2).line('.'.repeat(half) + '  ' + '.'.repeat(half)).line(a.padEnd(half).slice(0, half) + '  ' + b.slice(0, half)); };
+  const terms = (d, title, list) => { if (!list || !list.length) return; d.hr(); section(d, title); list.forEach((t, i) => { wrap(t, d.W - 3).forEach((l, j) => d.line((j ? '   ' : `${i + 1}. `.padEnd(3)) + l)); }); };
+
+  /* ---------- Penyusun struk dari teks berkode (dipakai internal) ----------
+     Aturan baris:
+       ---  = garis        ===  = garis ganda       # teks = judul besar (kapital, di tengah)
+       ^teks = rata tengah  *teks* = tebal           Label: {kode} = label di kiri, isi di kanan
+       {kode} diganti data transaksi. Baris yang semua kodenya kosong tidak dicetak.
+       Kode blok (sendirian di satu baris) mencetak bagian otomatis: {rincian}, {pembayaran}, {stempel}, {layanan}, {ketentuan}, {tanda_tangan} */
+  /* Medsos toko (DB.socials) & apakah dicetak. Bawaan: Instagram tampil, lainnya tidak. Kunci lama showIg / showTiktok tetap dibaca. */
+  const SHORT = { instagram: 'IG', x: 'X', link: '' };
+  const socList = () => { try { return window.Ann.DB.socials(); } catch (e) { return []; } };
+  function socOn(T, type) { const m = T.socShow || {}; if (m[type] != null) return !!m[type]; if (type === 'instagram') return T.showIg !== false; if (type === 'tiktok') return !!T.showTiktok; return false; }
+  const waChoice = (T) => (T.waSrc || (T.showStorePhone === false ? 'off' : 'phone'));
+  function buildText(kind, T) {
+    T = T || {}; const L = [];
+    L.push('# {nama_toko}'); if (T.title) L.push('^*' + T.title + '*');
+    if (T.showAddress !== false) L.push('^{alamat_toko}'); if (T.showHours) L.push('^{jam_buka}');
+    if (waChoice(T) !== 'off') L.push('^WA {wa_struk}');
+    if (T.headNote) L.push('^' + T.headNote);
+    L.push('===', '*No. nota: {no_nota}*', (kind === 'laundry' ? 'Diterima' : 'Tanggal') + ': {tanggal}');
+    if (kind === 'laundry') L.push('Est. selesai: {estimasi}', 'Diambil: {tgl_ambil}');
+    L.push('Kasir: {kasir}', '---', (kind === 'laundry' ? 'Pelanggan' : 'Customer') + ': {nama}', 'No. WA: {no_wa}');
+    if (kind === 'rent') L.push('Tgl sewa: {tgl_sewa}', 'Lama sewa: {lama}', 'Kembali maks.: {tgl_kembali} {jam_kembali}');
+    L.push('*Status bayar: {status_bayar}*', '===', '{rincian}', '{pembayaran}', '{stempel}');
+    if (kind !== 'laundry') L.push('{layanan}'); else L.push('Catatan: {catatan}');
+    const defOn = kind === 'laundry';
+    if (kind !== 'sale' && (T.showTerms != null ? T.showTerms : defOn)) L.push('{ketentuan}');
+    if (kind !== 'sale' && (T.showSign != null ? T.showSign : defOn)) L.push('{tanda_tangan}');
+    L.push('===', '^{pesan_penutup}'); const th = T.thanks != null ? T.thanks : 'Terima kasih!'; if (th) L.push('^*' + th + '*');
+    /* Medsos dari Profil toko: yang dinyalakan Owner di Nota & Struk (socShow), urut sesuai Profil toko */
+    const clean = (v) => String(v || '').replace(/[{}*]/g, '');
+    socList().filter((x) => socOn(T, x.type)).forEach((x) => L.push('^' + clean((SHORT[x.type] || x.label) + ' ' + x.text)));
+    if (T.showEmail) L.push('^{email_toko}');
+    return L.join('\n');
+  }
+  const tplText = (kind, T) => buildText(kind, T);
+  /* Nomor WA yang dicetak: dari Profil toko (Telepon / WhatsApp) atau nomor yang diketik Owner */
+  const fmtWa = (n) => { const d = String(n || '').replace(/\D/g, ''); if (!d) return ''; const z = d.startsWith('62') ? '0' + d.slice(2) : d; return z.replace(/^(\d{4})(\d{4})(\d+)$/, '$1-$2-$3'); };
+  function waStruk(T, st) { const c = waChoice(T); if (c === 'off') return ''; if (c === 'custom') return String(T.waCustom || '').trim(); if (c === 'whatsapp') return fmtWa(st.whatsapp) || st.phone || ''; return st.phone || fmtWa(st.whatsapp); }
+  /* Cetak template ke Doc. V = nilai kode, BL = fungsi pencetak kode blok */
+  function renderTpl(d, text, V, BL) {
+    const KV = /^([^:{}]{1,24}):\s*(.*\{[a-z_0-9]+\}.*)$/;
+    String(text || '').replace(/\r/g, '').split('\n').forEach((raw) => {
+      let ln = raw.replace(/\s+$/, '');
+      const blk = ln.trim().match(/^\{([a-z_]+)\}$/);
+      if (blk && BL[blk[1]]) { BL[blk[1]](d); return; }
+      if (/^-{3,}$/.test(ln.trim())) { d.hr('-'); return; }
+      if (/^={3,}$/.test(ln.trim())) { d.hr('='); return; }
+      if (!ln.trim()) { d.feed(1); return; }
+      let big = false, mid = false, bold0 = false;
+      const wrapped = ln.match(/^\*\s*([#^].*)\*$/); if (wrapped) { bold0 = true; ln = wrapped[1]; } /* *^teks* = ^*teks* */
+      if (/^#\s*/.test(ln)) { big = true; ln = ln.replace(/^#\s*/, ''); } else if (/^\^\s*/.test(ln)) { mid = true; ln = ln.replace(/^\^\s*/, ''); }
+      let bold = bold0; if (/\*[^*]+\*/.test(ln)) { bold = true; ln = ln.replace(/\*([^*]+)\*/g, '$1'); }
+      const codes = ln.match(/\{[a-z_0-9]+\}/g) || [];
+      if (codes.length) {
+        const known = codes.filter((c) => Object.prototype.hasOwnProperty.call(V, c.slice(1, -1)));
+        if (known.length === codes.length && known.every((c) => V[c.slice(1, -1)] == null || String(V[c.slice(1, -1)]).trim() === '')) return; /* semua kosong: lewati baris */
+      }
+      const fill = (s) => s.replace(/\{([a-z_0-9]+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(V, k) ? (V[k] == null ? '' : String(V[k])) : m)).replace(/\s{2,}/g, ' ').trim();
+      const kv = !big && !mid && ln.match(KV);
+      if (kv) { d.row(kv[1].trim(), fill(kv[2]), { bold }); return; }
+      const out = fill(ln); if (!out) return;
+      if (big) d.center(out.toUpperCase(), { bold: true, size: 0x01 });
+      else if (mid) d.center(out, { bold });
+      else { if (bold) d.bold(1); d.text(out); if (bold) d.bold(0); }
+    });
+  }
+  const storeVars = (st, T) => ({ nama_toko: st.storeName || 'Annapurna Adventure', alamat_toko: st.address || '', wa_toko: st.phone || '', wa_struk: waStruk(T || {}, st), jam_buka: st.hours || '', instagram: st.instagram || '@annapurnaadv', tiktok: st.tiktok || '', email_toko: st.email || '' });
+
+  /* kind: 'rent' | 'sale'. Template dari Konfigurasi → Nota & Struk (DB.receiptCfg).
+     opt.tpl = template yang sedang diedit (pratinjau), opt.preview = true (pratinjau HTML) / 'print' (dialog cetak browser). */
+  function rentSaleDoc(x, kind, mm, opt = {}) {
     const { DB, Rules, D, rupiah } = window.Ann;
-    const st = DB.settings(); const RC = Object.assign({ footerRent: 'Bawa struk ini & kartu identitas saat mengembalikan barang.', footerSale: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' }, st.receipt || {});
-    const d = Doc(mm); const k = x.kasir || {}; const paid = Rules.paidTotal(x);
-    const L = kind === 'sale' ? x.items.map((i) => [i.name, `${i.qty} x ${rupiah(i.price)}`, rupiah(i.qty * i.price)]) : x.items.map((i) => [i.name, `${i.qty} x ${rupiah(Rules.lineUnit(i, x.days))}`, rupiah(i.qty * Rules.lineUnit(i, x.days))]);
-    d.center('ANNAPURNA ADVENTURE', { bold: true, size: 0x01 }).center(st.address || '').center('WA ' + (st.phone || '')).hr();
-    d.row('No. nota', window.NO(x), { bold: true }).row('Tanggal', D.fmtDateTime(x.createdAt)).row('Kasir', k.by || ((DB.session() || {}).name || '-')).row('Customer', x.customer.name);
-    if (kind === 'rent') d.row('Sewa', D.fmtRange(x.start, x.end) + ' - ' + x.days + ' mlm').row('Kembali maks.', D.fmtDate(x.end) + ' 22.00');
-    d.hr(); L.forEach(([n, q, t]) => { d.text(n).row('  ' + q, t); }); d.hr();
-    d.row('Subtotal', rupiah(x.subtotal));
-    if (x.discount) d.row(DB.discLabel(x.discount), '- ' + rupiah(x.discount.amount || x.discount.fixed || 0));
-    if (x.settleDisc && +x.settleDisc.amount) d.row('Diskon pelunasan', '- ' + rupiah(x.settleDisc.amount));
-    d.row('TOTAL', rupiah(x.total), { bold: true, tall: true });
-    d.row('Dibayar (' + (k.method || x.method || '-') + ')', rupiah(paid));
-    if (k.method === 'Tunai') d.row('Tunai', rupiah(k.received || paid)).row('Kembalian', rupiah(k.change || 0));
-    if (x.total - paid > 0) d.row('Sisa bayar saat ambil', rupiah(x.total - paid), { bold: true });
-    if ((x.svc || []).length) { d.hr(); x.svc.forEach((v) => d.row(v.kind === 'pasang' ? 'Jasa tenda' + (v.note ? ' (' + v.note + ')' : '') : 'Ongkir antar/jemput', rupiah(v.amount))); d.row('Layanan dibayar', rupiah(x.svc.reduce((a, v) => a + v.amount, 0)), { bold: true }); }
-    d.hr().center((kind === 'rent' ? RC.footerRent : RC.footerSale) || '').center('Terima kasih!', { bold: true }).center('IG ' + (st.instagram || '@annapurnaadv'));
+    const st = DB.settings(); const T = opt.tpl || DB.receiptCfg()[kind === 'sale' ? 'sale' : 'rent'];
+    const d = Doc(mm, opt.preview); const W = d.W; const k = x.kasir || {}; const paid = Rules.paidTotal(x);
+    const isRent = kind !== 'sale';
+    const items = (x.items || []).map((i) => { const unit = isRent ? Rules.lineUnit(i, x.days) : +i.price || 0; return { name: i.name, qty: +i.qty || 0, unit, sum: (+i.qty || 0) * unit }; });
+    const qty = items.reduce((a, i) => a + i.qty, 0);
+    const stamp = stampText(x, kind, T);
+    const method = k.method || x.method || '';
+    const pays = (x.payments || []).filter((p) => +p.amount);
+    const sisa = Math.max(0, x.total - paid);
+    const V = Object.assign(storeVars(st, T), {
+      no_nota: window.NO ? window.NO(x) : (x.no || x.id || ''), tanggal: D.fmtDateTime(x.createdAt), kasir: k.by || ((DB.session() || {}).name || ''),
+      nama: (x.customer || {}).name || '-', no_wa: (x.customer || {}).phone || (isRent ? '-' : ''), status_bayar: stamp, metode: method,
+      subtotal: rupiah(x.subtotal), total: rupiah(x.total), dibayar: rupiah(paid), sisa: rupiah(sisa), jumlah_barang: `${qty} pcs`,
+      tgl_sewa: isRent ? D.fmtRange(x.start, x.end) : '', lama: isRent ? x.days + ' malam' : '', tgl_kembali: isRent ? D.fmtDate(x.end) : '', jam_kembali: isRent ? String(st.returnTime || '22:00').replace(':', '.') : '',
+      catatan: x.notes || x.note || '', pesan_penutup: T.footer || '',
+    });
+    const BL = {
+      rincian: (d) => {
+        section(d, isRent ? `RINCIAN SEWA (${x.days} MALAM)` : 'RINCIAN BARANG');
+        d.row(isRent ? 'Qty x harga sewa' : 'Qty x harga', 'Jumlah'); d.hr();
+        items.forEach((i, n) => {
+          const pre = `${n + 1}. `; wrap(i.name, W - pre.length).forEach((l, j) => d.line((j ? ' '.repeat(pre.length) : pre) + l));
+          d.row(' '.repeat(pre.length) + `${i.qty} x ${rupiah(i.unit)}`, rupiah(i.sum));
+        });
+        d.hr();
+        d.row('Jumlah barang', `${qty} pcs` + (items.length > 1 ? ` (${items.length} jenis)` : ''));
+        d.row('Subtotal', rupiah(x.subtotal));
+        if (x.discount) d.row(DB.discLabel(x.discount), '- ' + rupiah(x.discount.amount || x.discount.fixed || 0));
+        if (x.settleDisc && +x.settleDisc.amount) d.row('Diskon pelunasan', '- ' + rupiah(x.settleDisc.amount));
+        if (isRent && +x.fine) d.row('Denda', rupiah(x.fine));
+        d.hr('='); d.row('TOTAL', rupiah(x.total), { bold: true, tall: true }); d.hr('=');
+      },
+      pembayaran: (d) => {
+        section(d, 'PEMBAYARAN');
+        if (method) d.row('Metode', method);
+        if (pays.length > 1) pays.forEach((p) => d.row(`${p.type || 'Bayar'} ${shortDT(p.at)}`.trim(), rupiah(p.amount)));
+        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] && pays[0].type ? 'Dibayar (' + pays[0].type + ')' : 'Dibayar'), rupiah(paid), { bold: true });
+        if (k.method === 'Tunai' && (k.received || 0) > 0) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
+        d.row(sisa > 0 ? (isRent ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR') : 'Sisa bayar', sisa > 0 ? rupiah(sisa) : 'Rp 0', { bold: sisa > 0 });
+      },
+      stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
+      layanan: (d) => {
+        if (!(x.svc || []).length) return;
+        d.hr(); section(d, 'LAYANAN TAMBAHAN');
+        x.svc.forEach((v) => d.row(v.kind === 'pasang' ? 'Jasa tenda' + (v.note ? ' (' + v.note + ')' : '') : 'Ongkir antar/jemput', rupiah(v.amount)));
+        d.row('Layanan dibayar', rupiah(x.svc.reduce((a, v) => a + (+v.amount || 0), 0)), { bold: true });
+      },
+      ketentuan: (d) => terms(d, 'KETENTUAN SEWA', isRent ? (st.rentalTerms || []) : []),
+      tanda_tangan: (d) => signBox(d, isRent ? 'Penyewa' : 'Pembeli', 'Petugas'),
+    };
+    renderTpl(d, tplText(isRent ? 'rent' : 'sale', T), V, BL);
     return d.bytes();
   }
-  /* Laundry: baris teks sudah disusun UI.ldStruk (T = rincian, P = pembayaran) */
-  function laundryDoc(p, mm) {
-    const d = Doc(mm);
-    d.center('ANNAPURNA ADVENTURE', { bold: true, size: 0x01 }).center('LAUNDRY OUTDOOR EQUIPMENT', { bold: true }).center(p.address).center('WA ' + p.phone).hr('=');
-    p.T.forEach((l) => d.line(l));
-    d.row('TOTAL', p.total, { bold: true, tall: true });
-    p.P.forEach((l) => d.line(l));
-    d.feed(1).center(`[ ${p.stamp} ]`, { bold: true, size: 0x11 }).feed(1);
-    if (p.notes) d.hr().text('Catatan: ' + p.notes);
-    d.hr().bold(1).line('KETENTUAN').bold(0);
-    p.terms.forEach((t, i) => { const w = wrap(t, d.W - 3); w.forEach((l, j) => d.line((j ? '   ' : `${i + 1}. `.padEnd(3)) + l)); });
-    const half = Math.floor((d.W - 2) / 2);
-    d.feed(2).line('.'.repeat(half) + '  ' + '.'.repeat(half)).line(p.pickLabel.padEnd(half).slice(0, half) + '  ' + 'Paraf pelanggan'.slice(0, half));
-    d.hr('=').center('Simpan struk ini untuk pengambilan.').center('Terima kasih!', { bold: true }).center('IG ' + p.instagram);
+  /* Data struk laundry (template + angka). tpl = template laundry (DB.receiptCfg().laundry, atau yang sedang diedit di Konfigurasi) */
+  function laundryParts(o, tpl) {
+    const { DB, Laundry } = window.Ann;
+    const st = DB.settings(); const TP = tpl || DB.receiptCfg().laundry;
+    const total = Laundry.total(o), paid = Laundry.paid(o); const lunas = paid >= total;
+    return { TP, st, total, paid, lunas, stamp: lunas ? (TP.stampLunas || 'LUNAS') : (TP.stampUnpaid || 'BELUM LUNAS'), terms: Laundry.terms() };
+  }
+  /* o = pesanan laundry. opt.tpl / opt.preview sama seperti rentSaleDoc */
+  function laundryDoc(o, mm, opt = {}) {
+    const { DB, Laundry, D, rupiah } = window.Ann;
+    const d = Doc(mm, opt.preview); const W = d.W; const { TP, st, total, paid, stamp, terms: ldTerms } = laundryParts(o, opt.tpl);
+    const k = o.kasir || {}; const cust = o.customer || {}; const items = o.items || [];
+    const sub = items.reduce((a, i) => a + i.price * i.qty, 0);
+    const pays = (o.payments || []).filter((p) => +p.amount);
+    const via = (p) => String(p.via || '').replace(/^Kasir · /, '').split(' · ')[0];
+    const sisa = Math.max(0, total - paid);
+    const V = Object.assign(storeVars(st, TP), {
+      no_nota: o.no || '-', tanggal: D.fmtDateTime(o.createdAt), estimasi: D.fmtDate(Laundry.est(o)), tgl_ambil: o.status === 'selesai' && o.pickedAt ? D.fmtDateTime(o.pickedAt) : '',
+      kasir: o.by || ((DB.session() || {}).name || ''), nama: cust.name || '-', no_wa: cust.phone || '-', status_bayar: stamp || '', metode: k.method || (pays[0] ? via(pays[0]) : ''),
+      subtotal: rupiah(sub), total: rupiah(total), dibayar: rupiah(paid), sisa: rupiah(sisa), jumlah_barang: `${Laundry.qty(o)} pcs`, catatan: o.notes || '', pesan_penutup: TP.footer || '',
+    });
+    const BL = {
+      rincian: (d) => {
+        section(d, 'RINCIAN CUCIAN');
+        d.row('Qty x harga', 'Jumlah'); d.hr();
+        items.forEach((i, n) => {
+          const pre = `${n + 1}. `; wrap(i.name, W - pre.length).forEach((l, j) => d.line((j ? ' '.repeat(pre.length) : pre) + l));
+          d.row(' '.repeat(pre.length) + `${i.qty} x ${rupiah(i.price)}`, rupiah(i.qty * i.price));
+        });
+        d.hr();
+        d.row('Jumlah barang', `${Laundry.qty(o)} pcs` + (items.length > 1 ? ` (${items.length} jenis)` : ''));
+        d.row('Subtotal', rupiah(sub));
+        if (+o.ongkir) d.row('Ongkir antar/jemput', rupiah(o.ongkir));
+        if (+o.discount) d.row(o.discountReason ? 'Diskon ' + o.discountReason : 'Diskon', '- ' + rupiah(o.discount));
+        d.hr('='); d.row('TOTAL', rupiah(total), { bold: true, tall: true }); d.hr('=');
+      },
+      pembayaran: (d) => {
+        section(d, 'PEMBAYARAN');
+        if (pays.length > 1) pays.forEach((p) => d.row(`${shortDT(p.at)} ${via(p)}`.trim(), rupiah(p.amount)));
+        d.row(pays.length > 1 ? 'Total dibayar' : 'Dibayar' + (pays[0] && via(pays[0]) ? ` (${via(pays[0])})` : ''), rupiah(paid), { bold: true });
+        if (k.method === 'Tunai' && k.received && k.received > paid) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
+        d.row(sisa > 0 ? 'SISA BAYAR' : 'Sisa bayar', rupiah(sisa), { bold: sisa > 0 });
+      },
+      stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
+      layanan: () => {},
+      ketentuan: (d) => terms(d, 'KETENTUAN', ldTerms),
+      tanda_tangan: (d) => signBox(d, o.pickedAt ? D.fmtDate(o.pickedAt) : 'Tgl ambil', 'Paraf pelanggan'),
+    };
+    renderTpl(d, tplText('laundry', TP), V, BL);
     return d.bytes();
   }
   function testDoc(mm) {
@@ -291,7 +468,7 @@
     }
   }
 
-  /* ---------- Jendela pengaturan printer (tombol printer di topbar admin) ---------- */
+  /* ---------- Jendela pengaturan printer (menu akun admin → Printer struk) ---------- */
   /* opts.after (cetak pertama di perangkat ini): tombol jadi "Sambungkan & cetak struk"; setelah tersambung, struk yang diminta langsung dicetak */
   function setup(opts = {}) {
     const { modal, toast, esc } = window.UI; const c = cfg(); const cur = mode(); const after = opts.after;
@@ -342,12 +519,14 @@
     m.$('#prnAll').addEventListener('click', () => run(true));
   }
   function stateBtn() {
-    const b = document.getElementById('prnBtn'); if (!b) return;
     const m = mode(), c = cfg();
+    const st = document.getElementById('wmPrnSt'); /* status di menu akun admin */
+    if (st) st.textContent = !saved() ? 'Belum disambungkan (pakai dialog cetak)' : m === 'browser' ? 'Dialog cetak browser' : MODES[m].label + (c.name ? ' · ' + c.name : '');
+    const b = document.getElementById('prnBtn'); if (!b) return;
     b.innerHTML = `<i class="fa-solid fa-print"></i>${m !== 'browser' ? '<span class="dot prn-on"></span>' : ''}`;
     b.title = !saved() ? 'Printer struk belum disambungkan. Klik untuk menyambungkan printer Bluetooth / kabel.' : m === 'browser' ? 'Printer struk: dialog cetak browser. Klik untuk menyambungkan printer Bluetooth / kabel.' : `Printer struk: ${MODES[m].label}${c.name ? ' (' + c.name + ')' : ''}. Klik untuk mengubah.`;
     b.setAttribute('aria-label', b.title);
   }
 
-  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, testDoc, Doc, ascii, wrap, MODES };
+  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, tplText, fmtWa, waStruk, socOn, laundryParts, payState, stampText, testDoc, Doc, ascii, wrap, MODES };
 })();

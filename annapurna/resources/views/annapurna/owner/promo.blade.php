@@ -5,7 +5,7 @@
 @section('owner_only', '1')
 
 @section('content')
-  <p class="page-sub">Buat kode diskon untuk sewa, belanja, atau keduanya. Promo yang ditandai "Tampil di beranda" muncul di halaman utama website.</p>
+  <p class="page-sub">Kode diskon untuk sewa dan belanja.</p>
   <div class="stat-grid" id="stats"></div>
   <div class="filters" id="filters"></div>
   <div id="list"></div>

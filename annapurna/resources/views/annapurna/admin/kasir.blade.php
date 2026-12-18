@@ -1,10 +1,10 @@
 @extends('annapurna.layouts.admin')
 
-@section('title', 'Kasir')
+@section('title', 'Kasir toko')
 @section('menu', 'kasir')
 
 @section('content')
-  <p class="page-sub">Catat pesanan sewa, pembelian, atau laundry yang dilakukan langsung di toko. Jasa tenda (bongkar pasang / pasang saja / bongkar saja) &amp; ongkir antar/jemput dicatat di transaksi sewa. Pembayaran tercatat otomatis di Keuangan sebagai <b>Offline · Kasir</b>, dan nota bisa dicetak (struk 58/80 mm atau A4) atau dikirim ke WhatsApp customer.</p>
+  <p class="page-sub">Catat sewa, penjualan, atau laundry yang terjadi langsung di toko.</p>
   <div class="kasir">
     <section class="kasir-cat panel">
       <div class="kasir-top">

@@ -7,11 +7,11 @@
   if (window.Admin.blocked) return;
   const { DB, Rules, D, rupiah, Svc, Laundry } = Ann;
   const { $, $$, esc, asset, toast, modal, Cart } = UI;
-  Admin.init('kasir', 'Kasir');
+  Admin.init('kasir', 'Kasir toko');
   const me = Admin.me;
   const T = D.today();
   const st = DB.settings();
-  const RC = Object.assign({ paper: 58, footerRent: 'Bawa struk ini & kartu identitas saat mengembalikan barang.', footerSale: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' }, st.receipt || {});
+  const RC = DB.receiptCfg(); /* ukuran kertas & template struk: Konfigurasi → Nota & Struk */
   const ALT = RC.paper === 80 ? 58 : 80;
 
   const S = {
@@ -101,7 +101,7 @@
     const moreBtn = fullL.length > L.length ? `<button type="button" class="btn btn-light btn-sm k-more" id="kMore" style="grid-column:1/-1"><i class="fa-solid fa-chevron-down"></i> Tampilkan lebih banyak <small class="muted">(${L.length} dari ${fullL.length})</small></button>` : '';
     $('#kGrid').innerHTML = (L.length ? L.map(({ kind, x }) => {
       const n = stockOf(kind, x);
-      const price = S.mode === 'buy' ? rupiah(x.price) : `${rupiah(Rules.unitPrice(x, days()))}<small> / ${days()} malam</small>`;
+      const price = S.mode === 'buy' ? UI.priceText(x) : `${rupiah(Rules.unitPrice(x, days()))}<small> / ${days()} malam</small>`;
       return `<button type="button" class="k-item ${n <= 0 ? 'out' : ''}" data-add="${kind}|${x.id}" ${n <= 0 ? 'disabled' : ''}>
         <img src="${asset(x.img)}" alt="" loading="lazy" decoding="async"><span class="k-nm">${kind === 'package' ? '<span class="pill gray plain">Paket</span> ' : ''}${esc(x.name)}</span>
         <span class="k-pr">${price}</span><span class="k-st ${n <= 2 ? 'low' : ''}">${n <= 0 ? 'Habis' : `Sisa ${n}`}</span></button>`;
@@ -181,7 +181,7 @@
   function lines() {
     if (isLd()) { const OT = DB.laundryOther(); return S.items.map((it) => { if (it.kind === 'ldx') { const x = { name: it.name, price: it.price, cat: OT.name }; return { it, x, name: x.name, img: OT.img || '', icon: 'fa-plus', unit: x.price, total: x.price * it.qty, sub: `${it.qty} × ${rupiah(x.price)} · ${OT.name} (input manual)`, editable: true }; }
       const x = DB.laundryItem(it.refId) || { name: it.refId, price: 0, cat: '' }; return { it, x, name: x.name, img: x.img || '', icon: x.icon || 'fa-jug-detergent', unit: x.price, total: x.price * it.qty, sub: `${it.qty} × ${rupiah(x.price)} · ${x.cat}` }; }); }
-    if (S.mode === 'buy') return S.items.map((it) => { const p = DB.product(it.refId); return { it, name: DB.variantName(p, it.size), img: p.img, unit: p.price, total: p.price * it.qty, sub: `${it.qty} × ${rupiah(p.price)}` }; });
+    if (S.mode === 'buy') return S.items.map((it) => { const p = DB.product(it.refId); const u = DB.priceOf(p, it.size); return { it, name: DB.variantName(p, it.size), img: p.img, unit: u, total: u * it.qty, sub: `${it.qty} × ${rupiah(u)}` }; });
     return S.items.map((it) => { const r = Cart.resolve(cartItem(it)); const unit = Rules.lineUnit({ pricePerDay: r.unit, tiers: r.tiers }, days());
       return { it, r, name: r.name, img: r.img, unit, total: unit * it.qty, sub: `${it.qty} × ${rupiah(unit)} · ${Rules.tierLabel(r.tiers || { d1: r.unit }, days())}` }; });
   }
@@ -336,7 +336,7 @@
       return;
     }
     if (S.mode === 'buy') {
-      const items = S.items.map((it) => { const p = DB.product(it.refId); return Object.assign({ productId: p.id, name: DB.variantName(p, it.size), img: p.img, qty: it.qty, price: p.price, cost: p.cost != null && p.cost !== '' ? +p.cost : null }, it.size ? { size: it.size } : {}); });
+      const items = S.items.map((it) => { const p = DB.product(it.refId); return Object.assign({ productId: p.id, name: DB.variantName(p, it.size), img: p.img, qty: it.qty, price: DB.priceOf(p, it.size), cost: p.cost != null && p.cost !== '' ? +p.cost : null }, it.size ? { size: it.size } : {}); });
       const o = { id: DB.nextId('ORD', DB.sales()), customer, userEmail: '', method: S.method, delivery: 'ambil', notes: S.note, channel: 'offline', kasir, createdAt: D.nowStamp(), items, subtotal: t.sub, total: t.total,
         ...(t.disc ? { discount: { code: discReason() || 'KASIR', reason: discReason(), type: S.dType === 'pct' ? 'persen' : 'nominal', value: +S.dVal || 0, amount: t.disc } } : {}), status: 'selesai', paymentStatus: 'paid', payments: [{ at: D.nowStamp(), amount: t.total, type: 'Pembayaran', via }],
         history: [{ at: D.nowStamp(), text: `Penjualan offline di kasir oleh ${me.name} (${S.method})` }] };
@@ -451,7 +451,7 @@
     const m = modal({ title: `Transaksi tersimpan · ${NO(x)}`, body: `
       <div class="notice green" style="margin-bottom:14px"><i class="fa-solid fa-circle-check"></i><div><b>${kind === 'rent' ? (x.status === 'disewa' ? 'Sewa offline tersimpan, barang sudah keluar.' : x.start <= D.today() ? 'Sewa offline tersimpan, tapi barang BELUM dicatat keluar.' : 'Booking offline tersimpan, barang diambil ' + D.fmtDate(x.start, true) + '.') : 'Penjualan offline tersimpan, stok sudah berkurang.'}</b>${kind === 'rent' && x.status !== 'disewa' && x.start <= D.today() ? `<br><a class="link" href="${UI.url('admin/pengembalian')}">Catat barang keluar sekarang →</a>` : ''}<br>Total ${rupiah(x.total)} · dibayar ${rupiah(Rules.paidTotal(x))}${k.method === 'Tunai' && k.change ? ` · kembalian ${rupiah(k.change)}` : ''}</div></div>
       <h4 style="margin:0 0 8px">Cetak / kirim nota</h4>
-      <div class="k-print"><button type="button" class="btn btn-primary" data-pr="${RC.paper}"><i class="fa-solid fa-print"></i> Cetak struk (${RC.paper} mm)</button>
+      <div class="k-print"><button type="button" class="btn btn-primary" data-pr="${RC.paper}" ${kind === 'sale' && UI.saleUnpaid(x) ? 'disabled title="Struk pembelian bisa dicetak setelah lunas"' : ''}><i class="fa-solid fa-print"></i> Cetak struk (${RC.paper} mm)</button>
         <a class="btn btn-light" href="${UI.url('invoice?id=' + x.id)}" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-file-lines"></i> Nota A4 / PDF</a>
         <button type="button" class="btn btn-wa" id="kWa"><i class="fa-brands fa-whatsapp"></i> Kirim ${kind === 'sale' ? 'invoice' : 'nota'} ke WhatsApp</button></div>
       ${kind === 'sale' && !x.customer.phone ? '<p class="muted" style="font-size:12.5px;margin-top:8px"><i class="fa-solid fa-circle-info"></i> Pelanggan umum tanpa nomor WhatsApp: gambar invoice tetap bisa diunduh / disalin dari tombol di atas.</p>' : ''}`,

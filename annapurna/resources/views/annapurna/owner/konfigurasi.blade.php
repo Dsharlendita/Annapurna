@@ -5,7 +5,7 @@
 @section('owner_only', '1')
 
 @section('content')
-  <p class="page-sub">Sesuaikan aturan dan pilihan yang dipakai staff tanpa mengubah kode program. Pilih kelompok di kiri, lalu bagian yang ingin diubah di tab atas. Setiap perubahan tercatat di histori sistem.</p>
+  <p class="page-sub">Aturan dan pilihan toko. Setiap perubahan tercatat di histori.</p>
   <div class="cfg">
     <nav class="cfg-nav" id="cfgNav" aria-label="Bagian konfigurasi"></nav>
     <div class="cfg-body">

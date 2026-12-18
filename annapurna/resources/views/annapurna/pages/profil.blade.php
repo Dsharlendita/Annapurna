@@ -25,6 +25,7 @@
     <div class="prof-head">
       <div class="av" id="av">D</div>
       <div style="flex:1"><h1 class="sec-title" id="pName" style="margin:0">Profil</h1><p class="muted" id="pEmail"></p></div>
+      <a class="btn btn-primary btn-sm" id="panelLink" hidden></a>
       <button class="btn btn-danger btn-sm" id="logout"><i class="fa-solid fa-right-from-bracket"></i> Keluar</button>
     </div>
     <div class="prof-stats">

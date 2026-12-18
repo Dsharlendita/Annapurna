@@ -4,7 +4,7 @@
 @section('menu', 'pengaturan')
 
 @section('content')
-  <p class="page-sub">Atur profil toko dan rekening pembayaran. Aturan DP, pembatalan, denda, kategori, atribut barang, dan SOP diatur di <a class="link" href="{{ route('owner.konfigurasi') }}">Konfigurasi Sistem</a>.</p>
+  <p class="page-sub">Profil toko dan rekening pembayaran. Aturan toko lainnya ada di <a class="link" href="{{ route('owner.konfigurasi') }}">Konfigurasi Sistem</a>.</p>
   <div class="tabs" id="tabs">
     <button class="tab active" data-tab="profil">Profil Toko</button>
     <button class="tab" data-tab="bayar">Rekening Pembayaran</button>
@@ -12,15 +12,21 @@
   </div>
   <form id="sf" novalidate>
     <section class="panel" data-pane="profil" style="max-width:820px">
+      <div class="notice" style="margin:0 0 14px"><i class="fa-solid fa-globe"></i><div>Semua isian di sini langsung dipakai di <b>footer website</b>, halaman <b>Kontak</b>, dan <b>struk</b> (pilih yang dicetak di Konfigurasi → Nota &amp; Struk).</div></div>
       <div class="grid-2">
         <div class="field"><label>Nama toko</label><input class="input" name="storeName"></div>
         <div class="field"><label>Jam operasional</label><input class="input" name="hours"></div>
         <div class="field"><label>Telepon (tampilan)</label><input class="input" name="phone"></div>
         <div class="field"><label>Nomor WhatsApp (format 62…)</label><input class="input" name="whatsapp" inputmode="numeric"></div>
         <div class="field"><label>Email</label><input class="input" name="email" type="email"></div>
-        <div class="field"><label>Instagram</label><input class="input" name="instagram"></div>
       </div>
       <div class="field"><label>Alamat toko</label><textarea class="textarea" name="address" rows="2"></textarea></div>
+      <div class="field soc-field">
+        <label>Media sosial</label>
+        <p class="muted" style="font-size:12.5px;margin:0 0 8px">Tampil di footer website, halaman Kontak, dan bisa dipilih untuk dicetak di struk. Isi username (mis. <code>@annapurnaadv</code>) atau link lengkap.</p>
+        <div id="socList" class="soc-list"></div>
+        <button type="button" class="btn btn-light btn-sm" id="addSoc"><i class="fa-solid fa-plus"></i> Tambah medsos</button>
+      </div>
     </section>
     <section class="panel" data-pane="bayar" hidden style="max-width:820px">
       <h4 style="font-size:14px;margin:6px 0 10px">Rekening pembayaran</h4>

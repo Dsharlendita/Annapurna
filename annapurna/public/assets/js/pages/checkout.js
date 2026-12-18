@@ -1,12 +1,10 @@
 (function () {
   const { DB, Rules, D, rupiah, Svc } = Ann; const { $, $$, esc, asset, Cart, toast, validate, isPhone, isEmail } = UI;
   let user = DB.session();
-  /* Checkout dipisah: ?t=sewa hanya barang sewa, ?t=beli hanya barang beli. Barang jenis lain tetap di keranjang. */
-  const all0 = Cart.all();
-  const CT = UI.param('t') === 'beli' ? 'buy' : UI.param('t') === 'sewa' ? 'rent' : (all0.some((c) => c.type === 'rent') ? 'rent' : 'buy');
-  const cart = all0.filter((c) => c.type === CT);
+  /* Satu checkout untuk semua isi keranjang: sewa (DP) + beli (bayar penuh), dibayar sekali di halaman Pembayaran */
+  const cart = Cart.all();
   const root = $('#root');
-  if (!cart.length) { location.replace('keranjang' + (all0.length ? '?t=' + (CT === 'rent' ? 'beli' : 'sewa') : '')); return; }
+  if (!cart.length) { location.replace('keranjang'); return; }
   const st = DB.settings();
   const rent = cart.filter((c) => c.type === 'rent'), buy = cart.filter((c) => c.type === 'buy');
   const rentTotal = rent.reduce((s, i) => s + Cart.lineTotal(i), 0);
@@ -46,8 +44,8 @@
   function drawSum() {
     const pr = promoCalc(); const dr = pr && pr.ok ? pr.rent : 0, db = pr && pr.ok ? pr.buy : 0;
     const dpNow = Math.round((rentTotal - dr) * st.dpPercent / 100);
-    $('#coSum').innerHTML = `${rent.length ? `<div class="kv"><span>Total sewa</span><span>${rupiah(rentTotal)}</span></div>${dr ? `<div class="kv"><span>Diskon sewa (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(dr)}</span></div>` : ''}<div class="kv hl"><span>DP ${st.dpPercent}%</span><span>${rupiah(dpNow)}</span></div>` : ''}
-      ${buy.length ? `<div class="kv"><span>Total belanja</span><span>${rupiah(buyTotal)}</span></div>${db ? `<div class="kv"><span>Diskon belanja (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(db)}</span></div>` : ''}` : ''}
+    $('#coSum').innerHTML = `${rent.length && buy.length ? '<div class="sum-h"><i class="fa-solid fa-campground"></i> Sewa</div>' : ''}${rent.length ? `<div class="kv"><span>Total sewa</span><span>${rupiah(rentTotal)}</span></div>${dr ? `<div class="kv"><span>Diskon sewa (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(dr)}</span></div>` : ''}<div class="kv hl"><span>DP ${st.dpPercent}%</span><span>${rupiah(dpNow)}</span></div>` : ''}
+      ${rent.length && buy.length ? '<div class="sum-h" style="margin-top:8px"><i class="fa-solid fa-bag-shopping"></i> Beli</div>' : ''}${buy.length ? `<div class="kv"><span>Total belanja${rent.length ? ' <small class="muted">(bayar penuh)</small>' : ''}</span><span>${rupiah(buyTotal)}</span></div>${db ? `<div class="kv"><span>Diskon belanja (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(db)}</span></div>` : ''}` : ''}
       ${SV.mode !== 'ambil' ? `<div class="kv svc-kv"><span>${Svc.isTent(SV.mode) ? `${Svc.spec(SV.mode).short} ${SV.tents} tenda + ${Svc.spec(SV.mode).ongkir}` : 'Ongkir antar'}</span><span>${Svc.isTent(SV.mode) ? rupiah(svcFee()) + ' + ongkir' : 'sesuai jarak'}<small>dibayar ke admin, tidak masuk DP</small></span></div>` : ''}
       ${buy.length && SB.pick === 'antar' ? `<div class="kv svc-kv"><span>Ongkir antar barang beli</span><span>sesuai jarak<small>hubungi admin, dibayar ke admin, tidak masuk total belanja</small></span></div>` : ''}
       ${depositTotal ? `<div class="kv dep-kv"><span>Jaminan <small>dibayar saat ambil, dikembalikan saat kembali</small></span><span>${rupiah(depositTotal)}</span></div>` : ''}
@@ -81,7 +79,9 @@
 
 
       ${rent.length ? `<div class="notice" style="margin-top:18px"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>Kebijakan pembatalan sewa</strong><ul>${st.cancelPolicy.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
-        <p style="margin-top:6px">Tanggal ambil paling awal: <strong>${D.fmtDate(earliest, true)}</strong>. Batas pembatalan dengan DP kembali: <strong>${D.fmtDate(D.addDays(earliest, -st.cancelDays), true)}</strong>.</p></div></div>
+        <p style="margin-top:6px">Tanggal ambil paling awal: <strong>${D.fmtDate(earliest, true)}</strong>. ${D.addDays(earliest, -st.cancelDays) < D.today()
+          ? `<strong>Pengambilan kurang dari ${st.cancelDays} hari lagi</strong>, jadi bila dibatalkan setelah pesan, DP tidak dapat dikembalikan.`
+          : `Batas pembatalan dengan DP kembali: <strong>${D.fmtDate(D.addDays(earliest, -st.cancelDays), true)}</strong>.`}</p></div></div>
         <div class="field" style="margin-top:14px"><label class="check"><input type="checkbox" name="agree" id="agree"> <span>Saya sudah membaca dan setuju dengan <a class="link" href="ketentuan" target="_blank" rel="noopener noreferrer">ketentuan sewa</a> dan kebijakan pembatalan.</span></label></div>` : ''}
     </div>
 
@@ -93,7 +93,7 @@
       <div style="margin-top:10px" id="coSum"></div>
       ${blocked ? `<div class="notice red" style="margin-top:12px"><i class="fa-solid fa-user-lock"></i><div>Akunmu sedang tidak bisa membuat pesanan baru. Silakan hubungi admin Annapurna via WhatsApp.</div></div>` : ''}
       <button class="btn btn-primary btn-block" ${blocked ? 'disabled' : ''} type="submit" style="margin-top:14px">Buat pesanan &amp; bayar <i class="fa-solid fa-arrow-right"></i></button>
-      <a class="btn btn-ghost btn-block btn-sm" href="keranjang?t=${CT === 'rent' ? 'sewa' : 'beli'}" style="margin-top:6px"><i class="fa-solid fa-arrow-left"></i> Ubah keranjang</a>
+      <a class="btn btn-ghost btn-block btn-sm" href="keranjang" style="margin-top:6px"><i class="fa-solid fa-arrow-left"></i> Ubah keranjang</a>
     </aside>
     <div class="sticky-buy co-sticky"><div><small>Dibayar sekarang</small><b id="coStickyAmt">-</b></div><button class="btn btn-primary" type="submit" ${blocked ? 'disabled' : ''}>Buat pesanan <i class="fa-solid fa-arrow-right"></i></button></div>
   </form>`;
@@ -327,7 +327,7 @@
       }
 
       if (buy.length) {
-        const items = buy.map((it) => { const p = DB.product(it.refId); return Object.assign({ productId: p.id, name: DB.variantName(p, it.size), img: p.img, qty: it.qty, price: p.price, cost: p.cost != null && p.cost !== '' ? +p.cost : null }, it.size ? { size: it.size } : {}); });
+        const items = buy.map((it) => { const p = DB.product(it.refId); return Object.assign({ productId: p.id, name: DB.variantName(p, it.size), img: p.img, qty: it.qty, price: DB.priceOf(p, it.size), cost: p.cost != null && p.cost !== '' ? +p.cost : null }, it.size ? { size: it.size } : {}); });
         const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
         const dAmt = usePr ? usePr.buy : 0;
         const o = Object.assign({}, common, { id: DB.nextId('ORD', DB.sales()), items, subtotal, total: subtotal - dAmt, ...(dAmt ? { discount: { code: usePr.promo.code, amount: dAmt } } : {}), delivery: SB.pick === 'antar' ? 'antar' : 'ambil', ...(SB.pick === 'antar' ? { deliv: { address: SB.address.trim() } } : {}), status: 'menunggu_pembayaran', paymentStatus: 'unpaid', payments: [], history: [{ at: D.nowStamp(), text: SB.pick === 'antar' ? `Pesanan dibuat · minta diantar ke ${SB.address.trim()}` : 'Pesanan dibuat' }] });
@@ -374,7 +374,9 @@
       }
 
       if (usePr) DB.usePromo(usePr.promo.code);
-      Cart.clear(CT); /* hanya keranjang yang di-checkout; keranjang jenis lain tetap */
+      /* Kosongkan bagian keranjang yang sudah tercatat di server; bagian yang gagal tetap di keranjang untuk dipesan ulang */
+      { const rentOk = ids.some((id) => String(id).startsWith('RNT')), buyOk = ids.some((id) => !String(id).startsWith('RNT'));
+        if (rent.length && !rentOk) Cart.clear('buy'); else if (buy.length && !buyOk) Cart.clear('rent'); else Cart.clear(); }
       /* Pesanan sudah tercatat dengan tanggalnya sendiri: tanggal sewa di navbar dikosongkan untuk pesanan berikutnya */
       if (rent.length) { DB.setTrip(null); try { sessionStorage.setItem('annapurna:tripReset', '1'); } catch (e) { /* abaikan */ } }
       location.href = 'pembayaran?ids=' + ids.join(',');

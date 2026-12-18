@@ -5,7 +5,7 @@
 @section('owner_only', '1')
 
 @section('content')
-  <p class="page-sub">Semua aktivitas staff direkam otomatis oleh sistem: siapa melakukan apa, kapan, dan data apa yang berubah.</p>
+  <p class="page-sub">Rekaman otomatis semua aktivitas staff.</p>
   <div id="integrity"></div>
   <div class="tabs" id="tabs"></div>
   <div class="filters">

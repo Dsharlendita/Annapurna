@@ -4,7 +4,7 @@
 @section('menu', 'sop')
 
 @section('content')
-  <p class="page-sub">Standar kerja yang ditetapkan Owner. Baca sebelum memproses barang keluar, pengembalian, dan pembatalan.</p>
+  <p class="page-sub">Standar kerja dari Owner untuk barang keluar, pengembalian, dan pembatalan.</p>
   <div class="filters" id="ctx"></div>
   <div id="list" class="sop-list"></div>
 @endsection

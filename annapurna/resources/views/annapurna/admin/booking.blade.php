@@ -4,7 +4,7 @@
 @section('menu', 'booking')
 
 @section('content')
-  <p class="page-sub">Konfirmasi booking masuk, verifikasi DP, catat barang keluar, dan pantau status setiap rental.</p>
+  <p class="page-sub">Konfirmasi booking baru, verifikasi DP, dan pantau status setiap rental.</p>
   {{-- Booking terlambat: tabel terpisah di paling atas supaya tagihan denda tidak tenggelam --}}
   <div id="lateBox"></div>
   <div class="tabs" id="tabs"></div>

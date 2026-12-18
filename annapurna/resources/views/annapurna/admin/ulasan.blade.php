@@ -4,7 +4,7 @@
 @section('menu', 'ulasan')
 
 @section('content')
-  <p class="page-sub">Ulasan ditulis pelanggan setelah rental atau pembelian selesai. Pilih ulasan terbaik untuk tampil sebagai testimoni di beranda (maks. 6), balas ulasan, atau sembunyikan ulasan yang tidak pantas.</p>
+  <p class="page-sub">Balas ulasan dan pilih maks. 6 ulasan terbaik untuk tampil di beranda.</p>
   <div class="stat-grid" id="stats"></div>
   <div class="tabs" id="tabs"></div>
   <div class="filters">

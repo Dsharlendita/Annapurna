@@ -137,14 +137,16 @@ class OrderController extends Controller
 
     /**
      * POST /api/admin/booking/{id}/batal
-     * { reason, dp_mode: refund|forfeit, refund_method?, refund_bank?, refund_account_number?, refund_account_name? }
+     * { reason, dp_mode: refund|forfeit, full_refund?, refund_method?, refund_bank?, refund_account_number?, refund_account_name? }
      * Metode pengembalian boleh dikosongkan admin dan dilengkapi saat Proses refund.
+     * full_refund = pembatalan karena kesalahan / keterlambatan toko → DP dikembalikan 100% (tidak memakai persen refund).
      */
     public function adminCancel(Request $request, string $id): JsonResponse
     {
         $v = $request->validate(array_merge([
             'reason' => 'required|string|max:255',
             'dp_mode' => 'nullable|in:refund,forfeit,none',
+            'full_refund' => 'nullable|boolean',
         ], self::refundRules()), self::refundMessages());
 
         return $this->tx(function () use ($id, $v) {
@@ -195,7 +197,7 @@ class OrderController extends Controller
     {
         // Hak refund = uang masuk (terverifikasi + bukti yang belum sempat dicek) × persen refund
         $received = (int) $b->payments()->whereIn('status', ['verified', 'pending'])->sum('amount');
-        $pct = max(0, min(100, (int) Setting::get('refund_percent', 100)));
+        $pct = !empty($v['full_refund']) ? 100 : max(0, min(100, (int) Setting::get('refund_percent', 100)));
         $hasDp = $this->hasDp($b);
 
         $b->payments()->where('status', 'pending')->update(['status' => 'rejected', 'notes' => 'Booking dibatalkan']);

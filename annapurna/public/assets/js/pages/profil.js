@@ -62,6 +62,8 @@
     $$('[data-pane]').forEach((s) => (s.hidden = s.dataset.pane !== t));
   }
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) show(b.dataset.tab); });
+  /* Staff: tombol ke panel (di HP, menu akun di header disembunyikan) */
+  if (DB.isStaff(user) && $('#panelLink')) { const pl = $('#panelLink'); pl.hidden = false; pl.href = UI.url(DB.panelHome(user)); pl.innerHTML = `<i class="fa-solid ${user.role === 'owner' ? 'fa-crown' : 'fa-gauge'}"></i> ${user.role === 'owner' ? 'Panel Owner' : 'Panel Admin'}`; }
   $('#logout').addEventListener('click', async () => {
     if (!(await confirmBox({ title: 'Keluar dari akun?', text: 'Kamu perlu masuk lagi untuk melihat pesanan.', ok: 'Keluar' }))) return;
     UI.serverLogout(UI.url('./'));

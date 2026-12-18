@@ -5,7 +5,7 @@
 @section('owner_only', '1')
 
 @section('content')
-  <p class="page-sub">Riwayat, nilai transaksi, dan catatan setiap pelanggan. Tandai pelanggan yang perlu jaminan tambahan atau blokir pelanggan bermasalah.</p>
+  <p class="page-sub">Riwayat dan catatan pelanggan, termasuk tanda jaminan tambahan atau blokir.</p>
   <div class="stat-grid" id="stats"></div>
   <div class="filters" id="filters"></div>
   <div id="list"></div>

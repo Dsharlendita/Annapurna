@@ -4,7 +4,7 @@
 @section('menu', 'keuangan')
 
 @section('content')
-  <p class="page-sub">Pemasukan tercatat otomatis dari pembayaran rental, penjualan, dan denda; pendapatan lain dan pengeluaran toko dicatat manual. Transaksi tidak bisa dihapus — jika salah, edit atau tandai <strong>dibatalkan</strong>.</p>
+  <p class="page-sub">Pemasukan dari transaksi tercatat otomatis. Pendapatan lain & pengeluaran dicatat manual.</p>
   {{-- Bilah kontrol: periode (pintasan + tanggal) · lini usaha · catat transaksi --}}
   <div class="keu-bar">
     <div class="keu-row">

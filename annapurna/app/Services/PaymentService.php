@@ -65,7 +65,8 @@ class PaymentService
             'finance_code' => Finance::generateCode('income'),
             'ref' => $ref,
             'type' => 'income',
-            'category' => $payment->payment_type . ' ' . ($payment->booking ? 'Sewa' : 'Penjualan'),
+            // Sewa: "DP Sewa" / "Pelunasan Sewa". Penjualan: "Penjualan" (sama dengan kasir; dulu tertulis "Penjualan Penjualan").
+            'category' => $payment->booking ? trim($payment->payment_type . ' Sewa') : 'Penjualan',
             'line' => $line,
             'amount' => $payment->amount,
             'transaction_date' => Carbon::now('Asia/Jakarta')->toDateString(),

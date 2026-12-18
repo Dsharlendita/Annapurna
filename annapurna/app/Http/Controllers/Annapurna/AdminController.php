@@ -42,6 +42,8 @@ class AdminController extends Controller
             'whatsapp'  => Setting::get('whatsapp', '6289634696969'),
             'email'     => Setting::get('email', 'annapurnaadv@gmail.com'),
             'instagram' => Setting::get('instagram', '@annapurna.adv'),
+            'tiktok'    => Setting::get('tiktok', ''),
+            'socials'   => Setting::get('socials'),
             'address'   => Setting::get('address', 'Jl. Kampus No. 8-9 Grendeng, Purwokerto, Jawa Tengah'),
             'banks'     => Setting::get('banks', [
                 ['bank' => 'BCA', 'number' => '1234567890', 'holder' => 'Annapurna Adventure']
@@ -67,6 +69,10 @@ class AdminController extends Controller
             'whatsapp'  => ['required', 'regex:/^62\d{8,13}$/'],
             'email'     => ['required', 'email', 'max:100'],
             'instagram' => ['nullable', 'string', 'max:100'],
+            'tiktok'    => ['nullable', 'string', 'max:100'],
+            'socials'   => ['nullable', 'array', 'max:20'],
+            'socials.*.type'   => ['required', 'string', 'in:instagram,tiktok,facebook,youtube,x,threads,shopee,tokopedia,link'],
+            'socials.*.handle' => ['required', 'string', 'max:200'],
             'address'   => ['nullable', 'string'],
             'banks'     => ['required', 'array', 'min:1'],
             'banks.*.bank'   => ['required', 'string'],
@@ -84,6 +90,15 @@ class AdminController extends Controller
         Setting::set('whatsapp', $validated['whatsapp']);
         Setting::set('email', $validated['email']);
         Setting::set('instagram', $validated['instagram'] ?? '');
+        Setting::set('tiktok', $validated['tiktok'] ?? '');
+        if (array_key_exists('socials', $validated)) {
+            // Medsos toko (footer website, Kontak, struk). instagram & tiktok di atas ikut diisi dari daftar ini oleh tampilan.
+            $socials = array_values(array_map(fn ($x) => ['type' => $x['type'], 'handle' => trim($x['handle'])], $validated['socials'] ?? []));
+            Setting::set('socials', $socials);
+            $first = fn ($t) => collect($socials)->firstWhere('type', $t)['handle'] ?? '';
+            Setting::set('instagram', $first('instagram'));
+            Setting::set('tiktok', $first('tiktok'));
+        }
         Setting::set('address', $validated['address'] ?? '');
         Setting::set('banks', $validated['banks']);
 

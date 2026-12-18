@@ -5,46 +5,63 @@
 @section('title_suffix', '')
 
 @section('head')
-  {{-- Gambar hero dimuat lebih awal HANYA di beranda (dulu di semua halaman), dan versi kecil untuk layar HP --}}
-  <link rel="preload" as="image" href="{{ asset('assets/img/hero.jpg') }}" media="(min-width: 901px)">
-  <link rel="preload" as="image" href="{{ asset('assets/img/hero-m.jpg') }}" media="(max-width: 900px)">
+  @php($heroSlides = \App\Support\HeroSlides::visible())
+  {{-- Gambar slide pertama dimuat lebih awal (versi kecil untuk layar HP); slide lain dimuat belakangan --}}
+  <link rel="preload" as="image" href="{{ asset($heroSlides[0]['img']) }}" media="(min-width: 701px)" fetchpriority="high">
+  <link rel="preload" as="image" href="{{ asset($heroSlides[0]['imgM']) }}" media="(max-width: 700px)" fetchpriority="high">
   <meta name="description" content="Sewa dan beli perlengkapan camping dan outdoor di Annapurna Adventure, Purwokerto. Tenda, carrier, footwear, jaket, sleeping bag, cooking set, paket tenda, BBQ, dan tektok. Sewa per malam, kegiatan 3 hari, atau ekspedisi 5 hari.">
 @endsection
 
 @section('content')
 <main>
-  <section class="hero" id="hero">
-    <div class="hero-bg" aria-hidden="true"></div>
-    <div class="wrap hero-inner">
-      <h1 class="hero-title">
-        <span class="ht-l1 ha" style="--d:.15s">Jelajahi Alam,</span><span class="l2 ha" style="--d:.35s">Lengkapi Petualanganmu</span>
-      </h1>
-      <p class="hero-lead ha" style="--d:.55s">Sewa atau beli perlengkapan camping dan outdoor di Annapurna Adventure. Alat sewa terawat dengan harga bersahabat, perlengkapan baru siap kamu miliki, semuanya untuk menemani setiap langkah petualanganmu!</p>
-      <form class="hero-search ha" style="--d:.7s" id="heroSearch" role="search">
+  {{-- Hero: banner bergeser. Slide 1 → katalog sewa, 2 → belanja, 3 → laundry. Gambar & teks diatur owner di Konfigurasi → Tampilan Beranda → Gambar Hero --}}
+  <section class="hs" id="hero" aria-roledescription="carousel" aria-label="Promo utama">
+    <div class="hs-track" id="hsTrack">
+      @foreach ($heroSlides as $i => $sl)
+        <a class="hs-slide{{ $i === 0 ? ' on' : '' }}" href="{{ route(\App\Support\HeroSlides::TARGETS[$sl['to']]) }}" data-i="{{ $i }}" role="group" aria-roledescription="slide" aria-label="{{ $i + 1 }} dari {{ count($heroSlides) }}: {{ $sl['title'] }}" @if ($i) aria-hidden="true" tabindex="-1" @endif>
+          <picture class="hs-img">
+            <source media="(max-width: 700px)" srcset="{{ asset($sl['imgM']) }}">
+            <img src="{{ asset($sl['img']) }}" alt="" style="object-position: {{ $sl['pos'] }} center" @if ($i === 0) fetchpriority="high" @else fetchpriority="low" @endif decoding="async">
+          </picture>
+          <div class="wrap hs-tx">
+            @if ($sl['eyebrow'])<span class="hs-eyebrow">{{ $sl['eyebrow'] }}</span>@endif
+            @if ($i === 0)<h1 class="hs-title">{{ $sl['title'] }}</h1>@else<h2 class="hs-title">{{ $sl['title'] }}</h2>@endif
+            @if ($sl['text'])<p class="hs-lead">{{ $sl['text'] }}</p>@endif
+            @if ($sl['cta'])<span class="hs-cta">{{ $sl['cta'] }} <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></span>@endif
+          </div>
+        </a>
+      @endforeach
+    </div>
+    @if (count($heroSlides) > 1)
+      <button class="hs-arrow prev" type="button" id="hsPrev" aria-label="Slide sebelumnya"><i class="fa-solid fa-chevron-left"></i></button>
+      <button class="hs-arrow next" type="button" id="hsNext" aria-label="Slide berikutnya"><i class="fa-solid fa-chevron-right"></i></button>
+      <div class="hs-dots" id="hsDots" role="tablist" aria-label="Pilih slide">
+        @foreach ($heroSlides as $i => $sl)
+          <button type="button" role="tab" data-go="{{ $i }}" class="{{ $i === 0 ? 'on' : '' }}" aria-selected="{{ $i === 0 ? 'true' : 'false' }}" aria-label="{{ $sl['eyebrow'] ?: $sl['title'] }}"><span></span></button>
+        @endforeach
+      </div>
+    @endif
+  </section>
+
+  {{-- Pencarian mengambang di tepi bawah banner, lalu 4 keunggulan toko --}}
+  <section class="hs-bar">
+    <div class="wrap">
+      <form class="hero-search hs-search" id="heroSearch" role="search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <label class="sr-only" for="heroQ">Cari perlengkapan</label>
-        <input id="heroQ" name="q" placeholder="Cari perlengkapan yang kamu butuhkan…" autocomplete="off">
+        <input id="heroQ" name="q" placeholder="Cari tenda, carrier, sleeping bag…" autocomplete="off">
         <div class="hs-mode" role="radiogroup" aria-label="Cari untuk">
           <label><input type="radio" name="hmode" value="sewa" checked><span>Sewa</span></label>
           <label><input type="radio" name="hmode" value="beli"><span>Beli</span></label>
         </div>
         <button class="btn btn-primary" type="submit">Cari</button>
       </form>
-      {{-- Pintasan utama: Sewa & Beli setara, Laundry sebagai layanan tambahan --}}
-      <nav class="hero-links ha" style="--d:.8s" aria-label="Pintasan">
-        <a class="hlk hlk-rent" href="{{ route('katalog') }}"><i class="fa-solid fa-campground"></i> Sewa Alat</a>
-        <a class="hlk hlk-buy" href="{{ route('belanja') }}"><i class="fa-solid fa-bag-shopping"></i> Beli Alat</a>
-        <a class="hlk hlk-ld" href="{{ route('laundry') }}"><i class="fa-solid fa-jug-detergent"></i> Laundry</a>
-      </nav>
-      <ul class="hero-perks">
-        <li class="ha" style="--d:.9s"><span class="ic"><i class="fa-solid fa-shield-halved"></i></span>Alat Sewa Bersih &amp; Terawat</li>
-        <li class="ha" style="--d:1s"><span class="ic"><i class="fa-solid fa-tags"></i></span>Produk Jual Baru &amp; Original</li>
-        <li class="ha" style="--d:1.1s"><span class="ic"><i class="fa-regular fa-gem"></i></span>Harga Bersahabat</li>
-        <li class="ha" style="--d:1.2s"><span class="ic"><i class="fa-solid fa-stopwatch"></i></span>Proses Mudah &amp; Cepat</li>
+      <ul class="hs-perks">
+        <li><span class="ic"><i class="fa-solid fa-shield-halved"></i></span><div><b>Bersih &amp; terawat</b><small>Alat sewa dibersihkan &amp; dicek</small></div></li>
+        <li><span class="ic"><i class="fa-solid fa-tags"></i></span><div><b>Baru &amp; original</b><small>Perlengkapan baru siap dipakai</small></div></li>
+        <li><span class="ic"><i class="fa-regular fa-gem"></i></span><div><b>Harga bersahabat</b><small>Sewa mulai per malam</small></div></li>
+        <li><span class="ic"><i class="fa-solid fa-stopwatch"></i></span><div><b>Mudah &amp; cepat</b><small>Pesan online atau di toko</small></div></li>
       </ul>
-    </div>
-    <div class="hero-note" aria-hidden="true"><span>Alat Lengkap<br>Petualangan<br>Makin Seru!</span>
-      <svg viewBox="0 0 90 14" fill="none"><path d="M3 11 C30 3 60 2 87 4" stroke="#f2c14e" stroke-width="3" stroke-linecap="round" pathLength="1"/></svg>
     </div>
   </section>
 

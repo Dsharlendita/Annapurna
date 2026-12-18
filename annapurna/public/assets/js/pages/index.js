@@ -4,6 +4,46 @@
   $('#mtnSolid').innerHTML = MTN.solid;
   $('#mtnSolid2').innerHTML = MTN.solid;
 
+  /* ---------- Hero: banner bergeser (klik banner = buka katalognya) ---------- */
+  (function heroSlider() {
+    const root = $('#hero'), track = $('#hsTrack'); if (!root || !track) return;
+    const slides = $$('.hs-slide', track), dots = $$('#hsDots [data-go]'); const n = slides.length;
+    if (n < 2) { root.classList.add('static'); return; }
+    const DUR = 6000; const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.style.setProperty('--hs-dur', DUR + 'ms');
+    let i = 0, timer = null, hold = false, dragX = null, dx = 0, moved = false;
+    const show = (k) => {
+      i = (k + n) % n; track.style.transform = `translateX(${-i * 100}%)`;
+      slides.forEach((s, j) => { const on = j === i; s.classList.toggle('on', on); s.setAttribute('aria-hidden', on ? 'false' : 'true'); s.tabIndex = on ? 0 : -1; });
+      /* ulang animasi garis kemajuan pada titik aktif */
+      dots.forEach((d, j) => { d.classList.remove('on'); d.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      void track.offsetWidth; dots[i] && dots[i].classList.add('on');
+      plan();
+    };
+    const plan = () => { clearTimeout(timer); if (!hold && !reduce && !document.hidden) timer = setTimeout(() => show(i + 1), DUR); };
+    const pause = (on) => { hold = on; root.classList.toggle('paused', on); if (on) clearTimeout(timer); else plan(); };
+    if (reduce) root.classList.add('static');
+    $('#hsPrev') && $('#hsPrev').addEventListener('click', () => show(i - 1));
+    $('#hsNext') && $('#hsNext').addEventListener('click', () => show(i + 1));
+    dots.forEach((d) => d.addEventListener('click', () => show(+d.dataset.go)));
+    root.addEventListener('mouseenter', () => pause(true)); root.addEventListener('mouseleave', () => pause(false));
+    root.addEventListener('focusin', () => pause(true)); root.addEventListener('focusout', (e) => { if (!root.contains(e.relatedTarget)) pause(false); });
+    root.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); } if (e.key === 'ArrowRight') { e.preventDefault(); show(i + 1); } });
+    document.addEventListener('visibilitychange', plan);
+    /* Geser dengan jari / tarik mouse. Tarikan > 50 px pindah slide; klik setelah menarik tidak membuka link */
+    root.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('.hs-arrow, .hs-dots')) return; dragX = e.clientX; dx = 0; moved = false; });
+    root.addEventListener('pointermove', (e) => {
+      if (dragX == null) return; dx = e.clientX - dragX;
+      if (!moved && Math.abs(dx) > 8) { moved = true; root.classList.add('dragging'); clearTimeout(timer); }
+      if (moved) track.style.transform = `translateX(calc(${-i * 100}% + ${dx}px))`;
+    });
+    const end = () => { if (dragX == null) return; dragX = null; root.classList.remove('dragging'); if (moved && Math.abs(dx) > 50) show(dx < 0 ? i + 1 : i - 1); else show(i); };
+    root.addEventListener('pointerup', end); root.addEventListener('pointercancel', end); root.addEventListener('pointerleave', end);
+    track.addEventListener('click', (e) => { if (moved) { e.preventDefault(); moved = false; } });
+    track.addEventListener('dragstart', (e) => e.preventDefault());
+    show(0);
+  })();
+
   $('#heroSearch').addEventListener('submit', (e) => {
     e.preventDefault();
     const q = $('#heroQ').value.trim();

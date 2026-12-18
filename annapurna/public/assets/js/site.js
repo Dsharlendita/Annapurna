@@ -141,12 +141,13 @@
 
   function renderFooter() {
     const el = $('#site-footer'); if (!el) return;
-    const st = DB.settings();
+    const st = DB.settings(); const name = st.storeName || 'Annapurna Adventure'; const soc = DB.socials(st);
+    const socA = (x, inner, cls = '') => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener"${cls}>${inner}</a>` : `<span${cls}>${inner}</span>`);
     el.outerHTML = `<footer class="footer">
       <div class="wrap footer-grid">
         <div>
-          <img class="flogo" src="${asset('assets/img/logo-white.png')}" alt="Annapurna Adventure">
-          <p>Annapurna Adventure Shop &amp; Rental. Sewa mudah, harga bersahabat, kenangan tak terlupakan. Teman terbaik setiap petualanganmu!</p>
+          <img class="flogo" src="${asset('assets/img/logo-white.png')}" alt="${esc(name)}">
+          <p>${esc(name)} Shop &amp; Rental. Sewa mudah, harga bersahabat, kenangan tak terlupakan. Teman terbaik setiap petualanganmu!</p>
         </div>
         <details class="f-col" open>
           <summary><h5>Menu</h5></summary>
@@ -156,23 +157,20 @@
           <summary><h5>Kontak</h5></summary>
           <ul class="kontak">
             <li><i class="fa-solid fa-wand-magic-sparkles"></i><button type="button" class="link-btn f-ai" data-ai-open>Tanya Asisten Trip (instan, 24 jam)</button></li>
-            <li><i class="fa-brands fa-whatsapp"></i><a href="${waLink()}" target="_blank" rel="noopener">${esc(st.phone)}</a></li>
-            <li><i class="fa-brands fa-instagram"></i><a href="https://instagram.com/${st.instagram.replace('@', '')}" target="_blank" rel="noopener">${esc(st.instagram)}</a></li>
-            <li><i class="fa-brands fa-tiktok"></i><a href="https://www.tiktok.com/${(st.tiktok || st.instagram).replace(/^@?/, '@')}" target="_blank" rel="noopener">${esc(st.tiktok || st.instagram)}</a></li>
-            <li><i class="fa-solid fa-envelope"></i><a href="mailto:${st.email}">${esc(st.email)}</a></li>
-            <li><i class="fa-solid fa-location-dot"></i><a href="${url('kontak#lokasi')}">${esc(st.address)}</a></li>
+            ${st.phone || st.whatsapp ? `<li><i class="fa-brands fa-whatsapp"></i><a href="${waLink()}" target="_blank" rel="noopener">${esc(st.phone || st.whatsapp)}</a></li>` : ''}
+            ${soc.map((x) => `<li><i class="${x.icon}"></i>${socA(x, esc(x.text))}</li>`).join('')}
+            ${st.email ? `<li><i class="fa-solid fa-envelope"></i><a href="mailto:${esc(st.email)}">${esc(st.email)}</a></li>` : ''}
+            ${st.hours ? `<li><i class="fa-regular fa-clock"></i><span>${esc(st.hours)}</span></li>` : ''}
+            ${st.address ? `<li><i class="fa-solid fa-location-dot"></i><a href="${url('kontak#lokasi')}">${esc(st.address)}</a></li>` : ''}
           </ul>
         </details>
         <div>
           <h5>Ikuti Kami</h5>
-          <div class="soc">
-            <a href="https://instagram.com/${st.instagram.replace('@', '')}" target="_blank" rel="noopener" aria-label="Instagram"><i class="fa-brands fa-instagram"></i></a>
-            <a href="https://www.tiktok.com/${(st.tiktok || st.instagram).replace(/^@?/, '@')}" target="_blank" rel="noopener" aria-label="TikTok"><i class="fa-brands fa-tiktok"></i></a>
-          </div>
+          <div class="soc">${soc.filter((x) => x.url).map((x) => `<a href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="${esc(x.label)}" title="${esc(x.label)}"><i class="${x.icon}"></i></a>`).join('')}</div>
           <div class="f-deco"><span style="color:#b9d3a6">${MTN.line}</span><span class="script">Jangan Cuma Mimpi,<br>Rasakan Petualangannya!</span></div>
         </div>
       </div>
-      <div class="wrap footer-bottom"><span>Annapurna Adventure</span><span><a href="${url('ketentuan')}">Ketentuan Sewa</a> &nbsp;·&nbsp; <a href="${url('privasi')}">Kebijakan Privasi</a> &nbsp;·&nbsp; <a href="${url('tentang#faq')}">FAQ</a></span></div>
+      <div class="wrap footer-bottom"><span>© ${new Date().getFullYear()} ${esc(name)}</span><span><a href="${url('ketentuan')}">Ketentuan Sewa</a> &nbsp;·&nbsp; <a href="${url('privasi')}">Kebijakan Privasi</a> &nbsp;·&nbsp; <a href="${url('tentang#faq')}">FAQ</a></span></div>
     </footer>
     <button class="to-top" id="toTop" aria-label="Kembali ke atas"><i class="fa-solid fa-arrow-up"></i></button>`;
     $('#toTop').addEventListener('click', () => scrollTo({ top: 0, behavior: 'smooth' }));
@@ -262,8 +260,10 @@
     if (document.getElementById('bnav')) return;
     const cart = DB.cart().reduce((a, c) => a + c.qty, 0);
     /* Menu bawah HP: Beranda · Sewa · Beli · Laundry · Pesanan · Akun. Keranjang ada di navbar atas (ikon + jumlah). */
+    /* Header HP hanya logo, cari & keranjang: notifikasi belum dibaca ditandai di menu Akun (daftar notifikasi ada di halaman Profil) */
+    const unreadN = s ? DB.notifications(s.email).filter((n) => !n.read).length : 0;
     const items = [['./', 'Beranda', 'fa-house', 'home'], ['katalog', 'Sewa', 'fa-campground', 'katalog'], ['belanja', 'Beli', 'fa-bag-shopping', 'belanja'], ['laundry', 'Laundry', 'fa-jug-detergent', 'laundry'], ['pesanan', 'Pesanan', 'fa-receipt', 'pesanan'], [s ? 'profil' : 'masuk', s ? 'Akun' : 'Masuk', s ? 'fa-user' : 'fa-right-to-bracket', s ? 'profil' : 'masuk']];
-    document.body.insertAdjacentHTML('beforeend', `<nav class="bnav" id="bnav" aria-label="Menu bawah">${items.map(([h, l, ic, k]) => `<a href="${url(h)}" class="${page === k || (k === 'katalog' && (page === 'produk' || page === 'paket')) ? 'on' : ''}"${page === k ? ' aria-current="page"' : ''}><i class="fa-solid ${ic}"></i><span>${l}</span></a>`).join('')}</nav>`);
+    document.body.insertAdjacentHTML('beforeend', `<nav class="bnav" id="bnav" aria-label="Menu bawah">${items.map(([h, l, ic, k]) => `<a href="${url(h)}" class="${page === k || (k === 'katalog' && (page === 'produk' || page === 'paket')) ? 'on' : ''}"${page === k ? ' aria-current="page"' : ''}><i class="fa-solid ${ic}"></i>${k === 'profil' && unreadN ? `<em class="bn-dot">${unreadN > 9 ? '9+' : unreadN}</em>` : ''}<span>${l}</span></a>`).join('')}</nav>`);
     document.body.classList.add('has-bnav');
   }
   /* Pengingat otomatis untuk customer: H-1 & hari-H ambil, H-1 & hari-H kembali, terlambat */

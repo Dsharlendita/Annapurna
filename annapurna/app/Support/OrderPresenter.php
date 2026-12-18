@@ -144,6 +144,8 @@ class OrderPresenter
                 'refundable' => in_array($b->payment_status, ['refund_pending', 'refunded'], true),
                 'refundStatus' => $refundStatus,
                 'by' => $b->refund?->requested_by,
+                // Jumlah DP yang harus dikembalikan (dihitung server saat pembatalan)
+                'refundDue' => $b->refund && $b->refund->status === 'menunggu' ? (int) $b->refund->amount : null,
                 // Metode pengembalian DP pilihan customer/admin (bentuk sama dengan UI.refundRead di FE)
                 'refund' => $b->refund ? self::refundMethod($b->refund) : null,
             ], fn ($v) => $v !== null) : null,

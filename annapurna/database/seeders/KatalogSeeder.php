@@ -46,7 +46,15 @@ class KatalogSeeder extends Seeder
             PackageItem::updateOrCreate(['package_id' => $i['package_id'], 'product_id' => $i['product_id']], $i);
         }
 
+        // Tanggal promo di katalog.json ditulis relatif terhadap hari pembuatan file (13 Nov 2026), sama seperti rel(n)
+        // di data.js. Digeser ke hari ini supaya promo contoh tetap berlaku kapan pun database uji diisi ulang.
+        $shift = (int) \Carbon\Carbon::parse('2026-11-13')->diffInDays(now()->startOfDay(), false);
         foreach ($data['promos'] as $pr) {
+            foreach (['valid_from', 'valid_until'] as $k) {
+                if (! empty($pr[$k])) {
+                    $pr[$k] = \Carbon\Carbon::parse($pr[$k])->addDays($shift)->toDateString();
+                }
+            }
             Promo::updateOrCreate(['code' => $pr['code']], $pr);
         }
 

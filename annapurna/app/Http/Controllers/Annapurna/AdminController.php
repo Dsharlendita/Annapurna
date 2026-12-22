@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Setting;
 use App\Models\User;
 use App\Support\Audit;
+use App\Support\FeData;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -79,8 +80,9 @@ class AdminController extends Controller
             'banks.*.bank'   => ['required', 'string'],
             'banks.*.number' => ['required', 'string'],
             'banks.*.holder' => ['required', 'string'],
-            'qrisImg'   => ['nullable', 'string'],
+            'qrisImg'   => ['nullable', 'string', 'max:255', 'regex:'.FeData::QRIS_IMG_PATTERN],
         ], [
+            'qrisImg.regex'      => 'Gambar QRIS belum selesai diunggah atau tidak valid. Unggah ulang gambar QRIS.',
             'storeName.required' => 'Nama toko wajib diisi.',
             'whatsapp.regex'     => 'Format WhatsApp harus diawali 62 (contoh: 6281234567890).',
             'banks.required'     => 'Minimal cantumkan satu rekening pembayaran.',

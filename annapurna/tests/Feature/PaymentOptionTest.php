@@ -25,6 +25,9 @@ class PaymentOptionTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Jam dikunci 10.00 WIB: booking "hari ini" ditolak setelah toko tutup (22.00 WIB),
+        // jadi tanpa ini uji hari H gagal bila dijalankan malam hari.
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-23 10:00:00', 'Asia/Jakarta'));
         $this->withoutMiddleware(\Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class);
         Storage::fake('public');
 

@@ -30,6 +30,9 @@ class FeData
     // Kunci pengaturan yang boleh diubah admin: profil toko + nilai varian barang (Data Barang) + gambar item laundry
     public const ADMIN_SETTINGS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'instagram', 'tiktok', 'socials', 'address', 'banks', 'attributes', 'badges', 'conditions', 'laundry', 'laundryOther'];
 
+    /** Gambar QRIS toko yang boleh disimpan: kosong, hasil unggah (storage/qris/...), atau gambar bawaan (assets/img/...). */
+    public const QRIS_IMG_PATTERN = '#^(storage/qris/[A-Za-z0-9._-]+\.(png|jpe?g|webp)|assets/img/[A-Za-z0-9._/-]+)$#';
+
     private static function date($d): ?string
     {
         return $d ? substr((string) $d, 0, 10) : null;

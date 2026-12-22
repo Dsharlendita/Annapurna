@@ -503,6 +503,10 @@ class SyncController extends Controller
             if ($key === 'integration' && is_array($value)) {
                 unset($value['driveConnected'], $value['driveAccount']);   // diatur lewat tombol Hubungkan (server)
             }
+            if ($key === 'qrisImg' && ! ($value === '' || $value === null || (is_string($value) && preg_match(FeData::QRIS_IMG_PATTERN, $value)))) {
+                $this->skipped[] = $key;   // QRIS tampil di halaman bayar customer: hanya gambar yang diunggah lewat server
+                continue;
+            }
             if ($key === 'heroSlides') {
                 $value = $this->heroSlides($value);
                 if ($value === null) {

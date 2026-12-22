@@ -428,6 +428,7 @@ class FinanceController extends Controller
 
             $old = $unit->unit_code;
             $unit->update(['unit_code' => $newCode]);
+            $this->renameRestockUnitCodes($product->id, [$old => $newCode]);
             Audit::log('stok', "Ubah kode unit {$product->name}: {$old} -> {$newCode}", $product);
 
             return response()->json(['ok' => true, 'msg' => "Kode unit diubah: {$old} -> {$newCode}.", 'code' => $newCode]);
@@ -475,9 +476,17 @@ class FinanceController extends Controller
                     }
                     $map[$u->unit_code] = $code;
                 }
+                // Dua tahap: semua unit diberi kode sementara (unik per id) dulu, baru kode akhir.
+                // Tanpa ini, urutan kode yang sudah tidak sama dengan urutan id (mis. -02 sempat diganti
+                // satu per satu) membuat kode akhir bertabrakan dengan kode lama unit lain yang belum diganti
+                // (kolom unit_code unik) → selalu gagal 409 walau awalannya sah.
                 foreach ($units as $u) {
-                    $u->update(['unit_code' => $map[$u->unit_code]]);
+                    $u->update(['unit_code' => '~TMP-'.$u->id]);
                 }
+                foreach ($units as $i => $u) {
+                    $u->update(['unit_code' => array_values($map)[$i]]);
+                }
+                $this->renameRestockUnitCodes($product->id, $map);
 
                 Audit::log('stok', 'Ganti semua kode unit '.$product->name." ke awalan \"{$prefix}\" (".count($map).' unit)', $product);
 
@@ -486,6 +495,19 @@ class FinanceController extends Controller
         } catch (QueryException $e) {
             return response()->json(['ok' => false, 'msg' => 'Ada tabrakan kode saat menyimpan, coba lagi atau pakai awalan lain.'], 409);
         }
+    }
+
+    /** Riwayat restock menyimpan daftar kode unit yang dibuat; ikut diganti supaya tidak menampilkan kode lama. */
+    private function renameRestockUnitCodes(string $productId, array $map): void
+    {
+        Restock::where('product_id', $productId)->whereNotNull('unit_codes')->lockForUpdate()->get()
+            ->each(function (Restock $r) use ($map) {
+                $codes = (array) $r->unit_codes;
+                $next = array_map(fn ($c) => is_string($c) && isset($map[$c]) ? $map[$c] : $c, $codes);
+                if ($next !== $codes) {
+                    $r->update(['unit_codes' => $next]);
+                }
+            });
     }
 
     /**

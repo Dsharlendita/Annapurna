@@ -285,8 +285,13 @@
     const lockedVal = (axis, v) => !!p.id && (V0 ? V0.options : []).some((o) => { const [a, b] = parts0(o.name); return String(axis === 1 ? a : b) === String(v) && usedOf(o.name); });
     /* Jenis varian & pilihan yang SUDAH TERCATAT: dari Konfigurasi (Atribut & Varian) + barang lain. Dipakai sebagai pilihan cepat & penyeragam tulisan. */
     const otherVars = () => DB.products().filter((x) => x.id !== p.id && DB.hasVariant(x));
-    const recLabels = () => { const L = [...varAttrs(E.cat.value).map((a) => a.name), ...DB.attributes(true).filter((a) => a.variant).map((a) => a.name)];
-      otherVars().forEach((x) => { if (x.variant.label) L.push(x.variant.label); if (x.variant.label2) L.push(x.variant.label2); });
+    /* varAttrs(cat) sudah menghormati pengaturan "Bisa dipakai di kategori" (lewat DB.attrsForCat -> field
+       `cats` di atribut). Dulu ada tambahan `...DB.attributes(true).filter(a => a.variant)` di sini yang
+       mengambil SEMUA jenis varian se-toko tanpa peduli kategori -- itu sebabnya mengedit barang Fashion
+       ikut menyarankan "Ukuran sepatu (EU)" dkk. yang sama sekali tidak relevan. Dihapus. Begitu juga saran
+       dari barang lain (otherVars) kini dibatasi ke kategori yang sama saja. */
+    const recLabels = () => { const L = [...varAttrs(E.cat.value).map((a) => a.name)];
+      otherVars().filter((x) => x.cat === E.cat.value).forEach((x) => { if (x.variant.label) L.push(x.variant.label); if (x.variant.label2) L.push(x.variant.label2); });
       const out = []; L.forEach((n) => { const c = String(n || '').trim(); if (c && !out.some((o) => norm(o) === norm(c))) out.push(c); }); return out; };
     const recValues = (lbl) => { if (!norm(lbl)) return []; const a = attrByLabel(lbl); const V = a ? [...a.values] : [];
       otherVars().forEach((x) => { const ax = norm(x.variant.label) === norm(lbl) ? 0 : x.variant.label2 && norm(x.variant.label2) === norm(lbl) ? 1 : -1; if (ax < 0) return;

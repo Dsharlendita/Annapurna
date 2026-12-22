@@ -911,9 +911,12 @@
     const m = modal({ guard: true, title: isNew ? 'Tambah kategori' : 'Edit kategori', body: `<form id="cf" novalidate>
       <div class="field"><label>Nama kategori</label><input class="input" name="cname" value="${esc(c.name)}" placeholder="Contoh: Peralatan Hiking"></div>
       <div class="field"><label>Gambar kategori</label><div style="display:flex;gap:12px;align-items:center"><img id="cPrev" src="${asset(img)}" style="width:72px;height:72px;object-fit:cover;border-radius:10px"><label class="btn btn-light btn-sm" style="cursor:pointer"><i class="fa-solid fa-upload"></i> Ganti gambar<input type="file" accept="image/*" id="cImg" hidden></label></div></div>
-      <p class="muted" style="font-size:12.5px">Atribut untuk kategori ini diatur di bagian <b>Atribut Barang</b>.</p></form>`,
+      <p class="muted" style="font-size:12.5px">Atribut untuk kategori ini diatur di bagian <a href="javascript:void(0)" id="goAtribut" style="color:var(--g700);font-weight:600;text-decoration:underline">Atribut Barang</a>.</p></form>`,
       foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="cSave">Simpan</button>' });
     m.$('#cImg').addEventListener('change', async (e) => { const f = e.target.files[0]; if (!f) return; e.target.value = ''; const out = await UI.cropImage(f, { aspect: 1, size: 600, title: 'Atur gambar kategori' }); if (!out) return; img = out; m.$('#cPrev').src = img; });
+    /* requestClose (bukan close langsung): kalau form ini sudah diubah tapi belum disimpan, tetap tanya dulu
+       sebelum ikut pindah ke tab Atribut -- konsisten dengan peringatan "Perubahan belum disimpan" di modal lain. */
+    m.$('#goAtribut').addEventListener('click', () => m.requestClose(() => go('atribut')));
     m.$('#cSave').addEventListener('click', () => {
       const F = m.$('#cf'); if (!validate(F, { cname: (v) => (v.length < 3 ? 'Nama minimal 3 karakter.' : '') })) return;
       const name = F.elements.cname.value.trim();
@@ -948,12 +951,29 @@
     });
     return [...M.values()].map((g) => Object.assign(g, { values: [...g.vals.values()], cats: [...g.cats] })).sort((a, b) => b.prods.length - a.prods.length || a.name.localeCompare(b.name));
   }
-  /* Simpan daftar saran (atribut bertanda varian) untuk kelompok ini; dibuat bila belum ada */
+  /* Simpan daftar saran (atribut bertanda varian) untuk kelompok ini; dibuat bila belum ada.
+     Catatan: dulu baris ini selalu me-reset `a.cats = []` (balik ke "semua kategori") setiap kali daftar
+     saran diubah -- jadi pengaturan "berlaku untuk kategori apa" yang sudah diatur lewat saveVgCats() di
+     bawah kehapus diam-diam begitu pilihan varian disunting. Sekarang `cats` tidak disentuh di sini sama
+     sekali; hanya saveVgCats() yang boleh mengubahnya. */
   function saveSuggest(g, values, msg) {
     const all = DB.attributes(true); let a = g.attr && all.find((x) => x.id === g.attr.id);
     if (!a) { a = { id: 'at-' + Date.now().toString(36), name: g.name, type: 'pilihan', values: [], variant: true, cats: [], required: false, active: true }; all.push(a); }
-    const old = (a.values || []).join(', '); a.values = values; a.cats = []; a.variant = true;
+    const old = (a.values || []).join(', '); a.values = values; a.variant = true;
     DB.saveConfig('attributes', all, msg, [{ field: `Saran ${g.name}`, from: old, to: values.join(', ') }]);
+    g.attr = a;
+  }
+  /* Simpan pembatasan kategori untuk kelompok varian ini ("semua kategori" = cats []). Dibuat bila belum
+     ada daftar saran sama sekali -- nilai yang sedang dipakai barang (g.values) dipindah jadi daftar saran
+     awal, supaya pembatasan kategori ada tempat untuk disimpan. */
+  function saveVgCats(g, cats) {
+    const all = DB.attributes(true); let a = g.attr && all.find((x) => x.id === g.attr.id);
+    if (!a) { a = { id: 'at-' + Date.now().toString(36), name: g.name, type: 'pilihan', values: g.values.map((v) => v.v), variant: true, cats: [], required: false, active: true }; all.push(a); }
+    const old = (a.cats || []).length ? a.cats.map(catName).join(', ') : 'Semua kategori';
+    a.cats = cats; a.variant = true;
+    const neu = cats.length ? cats.map(catName).join(', ') : 'Semua kategori';
+    DB.saveConfig('attributes', all, `Mengubah kategori varian ${g.name}: ${old} → ${neu}`, [{ field: `Berlaku untuk kategori (varian ${g.name})`, from: old, to: neu }]);
+    g.attr = a;
   }
   /* Ganti nama satu pilihan di semua barang (mis. "merah" → "Merah"). Ikut: nama opsi, stok, harga, foto varian, unit fisik. */
   function renameValue(g, from, to) {
@@ -998,6 +1018,9 @@
   function vgDetail(key) {
     const g = variantGroups().find((x) => x.key === key); if (!g) { R.atribut(); return; }
     const sugSet = new Set((g.attr ? g.attr.values : []).map(vNorm));
+    const catList = DB.categories(true);
+    const restrictCats = (g.attr && g.attr.cats) || [];
+    const vgCatAllInit = !restrictCats.length;
     const m = modal({ guard: true, title: `Varian · ${esc(g.name)}`, size: 'lg', body: `
       <div class="vg-head"><div><small class="muted">Nama jenis varian</small><div class="vg-name"><b>${esc(g.name)}</b><button type="button" class="btn btn-light btn-xs" id="vgRen"><i class="fa-solid fa-pen"></i> Ubah nama</button></div></div>
         <div class="vg-stats"><span><b>${g.values.length}</b> pilihan</span><span><b>${g.prods.length}</b> barang</span><span><b>${g.cats.length}</b> kategori</span></div></div>
@@ -1008,7 +1031,12 @@
           <td class="num"><div class="acts"><button class="btn btn-light btn-xs" data-vren="${esc(v.v)}"><i class="fa-solid fa-pen"></i> Ubah nama</button><button class="btn btn-light btn-xs" data-vdelv="${esc(v.v)}" style="color:#b42318"><i class="fa-solid fa-trash-can"></i></button></div></td></tr>`).join('')}
       </tbody></table></div>
       <div class="var2-add" style="margin-top:10px"><input class="input" id="vgAdd" placeholder="Tambah pilihan ke saran, mis. Navy" maxlength="30"><button type="button" class="btn btn-light btn-xs" id="vgAddB"><i class="fa-solid fa-plus"></i> Tambah</button></div>
+      <h4 class="cfg-sub">Bisa dipakai di kategori</h4>
+      <p class="muted" style="font-size:12.5px;margin:0 0 8px">Menentukan kategori mana saja yang akan melihat "${esc(g.name)}" sebagai saran jenis varian saat mengisi form Tambah/Edit barang.</p>
+      <div class="af-seg" id="vgCatMode"><button type="button" data-cm="all" class="${vgCatAllInit ? 'on' : ''}">Semua kategori</button><button type="button" data-cm="some" class="${vgCatAllInit ? '' : 'on'}">Kategori tertentu</button></div>
+      <div class="cat-checks" id="vgCatBox" ${vgCatAllInit ? 'hidden' : ''}>${catList.map((c) => `<label><input type="checkbox" value="${c.id}" ${restrictCats.includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div>
       <h4 class="cfg-sub">Dipakai di kategori</h4>
+      <p class="muted" style="font-size:12.5px;margin:0 0 8px">Kategori barang yang <b>sudah benar-benar memakai</b> varian ini (dihitung otomatis dari Data Barang, bukan pengaturan).</p>
       <div class="chips">${g.cats.length ? g.cats.map((c) => `<span>${esc(catName(c))} <b>${g.prods.filter((x) => x.p.cat === c).length}</b></span>`).join('') : '<span class="none">Belum dipakai barang</span>'}</div>
       <h4 class="cfg-sub">Barang yang memakai</h4>
       ${g.prods.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Barang</th><th>Kategori</th><th>Pilihan</th><th class="num"></th></tr></thead><tbody>
@@ -1024,7 +1052,17 @@
       q.$('#askOk').addEventListener('click', done); q.$('#askV').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } }); q.el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) res(null); }); setTimeout(() => q.$('#askV').select(), 50); });
     m.$('#vgRen').addEventListener('click', async () => { const to = await ask(`Ubah nama jenis varian "${g.name}"`, g.name); if (!to || to === g.name) return; if (to.length < 2) { toast('Nama terlalu pendek.', 'err'); return; }
       renameGroup(g, to); toast(`Nama varian diganti di ${g.prods.length} barang.`); m.close(); setTimeout(() => { R.atribut(); vgDetail(vNorm(to)); }, 240); });
-    m.el.addEventListener('change', (e) => { const c = e.target.closest('[data-sug]'); if (!c) return; const v = c.dataset.sug; const cur = (g.attr ? g.attr.values : []).filter((x) => vNorm(x) !== vNorm(v));
+    let vgCatAll = vgCatAllInit;
+    m.$('#vgCatMode').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cm]'); if (!b) return;
+      vgCatAll = b.dataset.cm === 'all'; m.$$('#vgCatMode button').forEach((x) => x.classList.toggle('on', x === b)); m.$('#vgCatBox').hidden = vgCatAll;
+      saveVgCats(g, vgCatAll ? [] : [...m.$$('#vgCatBox input:checked')].map((x) => x.value));
+      toast(vgCatAll ? `"${g.name}" jadi saran di semua kategori.` : 'Centang kategori yang dipakai di bawah.');
+    });
+    m.el.addEventListener('change', (e) => {
+      const vc = e.target.closest('#vgCatBox input[type=checkbox]');
+      if (vc) { saveVgCats(g, [...m.$$('#vgCatBox input:checked')].map((x) => x.value)); toast('Pengaturan kategori disimpan.'); return; }
+      const c = e.target.closest('[data-sug]'); if (!c) return; const v = c.dataset.sug; const cur = (g.attr ? g.attr.values : []).filter((x) => vNorm(x) !== vNorm(v));
       saveSuggest(g, c.checked ? [...cur, v] : cur, `${c.checked ? 'Menambah' : 'Mengeluarkan'} "${v}" ${c.checked ? 'ke' : 'dari'} saran varian ${g.name}`); g.attr = DB.attributes(true).find((x) => x.variant && vNorm(x.name) === key) || g.attr; toast(c.checked ? `"${v}" tampil sebagai saran.` : `"${v}" dikeluarkan dari saran.`); });
     m.el.addEventListener('click', async (e) => {
       const rn = e.target.closest('[data-vren]'); if (rn) { const from = rn.dataset.vren; const to = await ask(`Ubah nama pilihan "${from}"`, from); if (!to || to === from) return;

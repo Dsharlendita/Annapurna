@@ -87,11 +87,14 @@
     let dirty = false;
     if (guard) { const markDirty = () => { dirty = true; }; m.addEventListener('input', markDirty); m.addEventListener('change', markDirty); }
     const closeAllowed = !locked;
-    const requestClose = () => {
+    /* cb (opsional): dijalankan setelah modal BENAR-BENAR tertutup (baik langsung, maupun setelah user
+       memilih "Ya, tutup tanpa simpan"). Dipakai untuk tautan semacam "buka Atribut Barang" di dalam modal
+       lain: ikut menghormati peringatan "Perubahan belum disimpan" dulu sebelum pindah halaman. */
+    const requestClose = (cb) => {
       if (guard && dirty) {
         confirmBox({ title: 'Perubahan belum disimpan', text: 'Isian yang sudah kamu ubah di form ini akan hilang kalau ditutup sekarang tanpa disimpan. Tutup tanpa menyimpan?', ok: 'Ya, tutup tanpa simpan', danger: true })
-          .then((ok) => { if (ok) close(); });
-      } else close();
+          .then((ok) => { if (ok) { close(); cb && cb(); } });
+      } else { close(); cb && cb(); }
     };
     const onKey = (e) => {
       if (!isTop()) return;
@@ -111,7 +114,7 @@
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     requestAnimationFrame(() => { m.classList.add('open'); const f = m.querySelector('input,select,textarea'); if (f) f.focus(); });
-    const api = { el: m, close, $: (s) => m.querySelector(s), $$: (s) => Array.from(m.querySelectorAll(s)) };
+    const api = { el: m, close, requestClose, $: (s) => m.querySelector(s), $$: (s) => Array.from(m.querySelectorAll(s)) };
     onOpen && onOpen(api);
     return api;
   }

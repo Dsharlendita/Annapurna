@@ -151,7 +151,7 @@
     L.push('Kasir: {kasir}', '---', (kind === 'laundry' ? 'Pelanggan' : 'Customer') + ': {nama}', 'No. WA: {no_wa}');
     /* Identitas jaminan: khusus Rental (barang harus kembali, jadi butuh jaminan & pencocokan identitas saat
        barang dikembalikan). Baris otomatis tidak dicetak bila datanya kosong (lihat renderTpl). */
-    if (kind === 'rent') L.push('Jenis identitas: {jenis_identitas}', 'Nama identitas: {nama_identitas}');
+    if (kind === 'rent') L.push('Jenis identitas: {jenis_identitas}', '*Nama identitas: {nama_identitas}*');
     if (kind === 'rent') L.push('Tgl sewa: {tgl_sewa}', 'Lama sewa: {lama}', 'Kembali maks.: {tgl_kembali} {jam_kembali}');
     L.push('*Status bayar: {status_bayar}*', '===', '{rincian}', '{pembayaran}', '{stempel}');
     if (kind !== 'laundry') L.push('{layanan}'); else L.push('Catatan: {catatan}');

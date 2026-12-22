@@ -284,6 +284,7 @@
       <button type="button" class="btn btn-primary btn-block btn-lg" id="kSave" ${t.L.length ? '' : 'disabled'}><i class="fa-solid fa-check"></i> ${S.mode === 'rent' && S.pickup === 'now' ? 'Simpan & catat barang keluar' : isLd() ? 'Simpan laundry' : 'Simpan transaksi'}</button>
       ${t.L.length ? '<button type="button" class="btn btn-ghost btn-block btn-sm" id="kReset">Kosongkan transaksi</button>' : ''}`;
     if ($('#kIdType')) UI.idBind($('#kBill'), 'kId', (v) => { S.idType = v; });
+    UI.capsify($('#kIdName'));
   }
   const num = (v) => +String(v || '').replace(/[^\d]/g, '') || 0;
 
@@ -484,7 +485,11 @@
      & Histori Sistem, dan laundry tetap muncul di Dashboard (Perlu tindakan) sampai langkahnya dikerjakan. */
   function doneLaundry(o) {
     const total = Laundry.total(o), paid = Laundry.paid(o); const step = { print: false, wa: false };
-    const m = modal({ title: `Laundry tersimpan · ${o.no}`, locked: true, body: `
+    /* locked:true → modal() tidak menaruh X-nya sendiri (backdrop/Escape juga tetap diblokir total, sengaja --
+       lihat komentar di atas fungsi ini). X di bawah ini X buatan sendiri, SAMA gatingnya dengan tombol
+       "Transaksi baru" / "Buka di menu Laundry": cuma bisa dipencet kalau ok() (kedua langkah wajib selesai).
+       Staff yang beneran kepepet (printer rusak dll.) tetap pakai jalur resmi "Ada kendala?" di bawah. */
+    const m = modal({ title: `<span style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>Laundry tersimpan · ${esc(o.no)}</span><button type="button" class="icon-btn" id="ldCloseX" aria-label="Tutup" title="Tutup"><i class="fa-solid fa-xmark"></i></button></span>`, locked: true, body: `
       <div class="notice green" style="margin-bottom:14px"><i class="fa-solid fa-circle-check"></i><div><b>Barang diterima di toko, estimasi selesai ${D.fmtDate(Laundry.est(o), true)}.</b><br>Total ${rupiah(total)} · ${paid ? `dibayar ${rupiah(paid)}${o.kasir && o.kasir.method === 'Tunai' && o.kasir.change ? ` · kembalian ${rupiah(o.kasir.change)}` : ''}` : 'dibayar saat diambil'}</div></div>
       <h4 style="margin:0 0 10px">Wajib dilakukan sebelum lanjut</h4>
       <ol class="ld-steps-req">
@@ -501,12 +506,14 @@
     const ok = () => step.print && step.wa;
     const sync = () => { m.$('#stPrint').classList.toggle('done', step.print); m.$('#stWa').classList.toggle('done', step.wa);
       ['#kNew', '#kOpenLd'].forEach((id) => { m.$(id).disabled = !ok(); m.$(id).title = ok() ? '' : 'Cetak struk dan kabari customer dulu'; });
+      m.$('#ldCloseX').title = ok() ? 'Tutup' : 'Cetak struk dan kabari customer dulu';
       m.$('#ldLockNote').hidden = ok(); m.$('#ldSkip').hidden = ok(); };
     m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-pr]'); if (b) Admin.ldStruk(DB.laundryOrder(o.id), +b.dataset.pr, () => { step.print = true; sync(); }); });
     m.$('#ldWaBtn').addEventListener('click', () => Admin.ldContact(DB.laundryOrder(o.id), { title: `Kabari customer · ${o.no}`, logText: 'Customer dikabari via WhatsApp (laundry diterima)', patch: () => ({ notifiedReceivedAt: D.nowStamp() }), onSent: () => { step.wa = true; sync(); } }));
     const finish = (toLaundry) => { m.close(); if (toLaundry) location.href = UI.url('admin/laundry?id=' + o.id); else $('#kQ').focus(); };
     m.$('#kNew').addEventListener('click', () => { if (ok()) finish(false); });
     m.$('#kOpenLd').addEventListener('click', () => { if (ok()) finish(true); });
+    m.$('#ldCloseX').addEventListener('click', () => { if (ok()) finish(false); else toast('Cetak struk dan kabari customer dulu sebelum menutup jendela ini.', 'err'); });
     m.$('#ldSkipOk').addEventListener('click', () => {
       const why = m.$('#ldSkipWhy').value, note = m.$('#ldSkipNote').value.trim();
       if (!why || note.length < 5) { toast('Pilih alasan dan tulis keterangan kendala (minimal 5 huruf).', 'err'); return; }
@@ -553,6 +560,9 @@
   });
   $('#kBill').addEventListener('input', (e) => {
     if (e.target.id === 'kName') S.name = e.target.value; if (e.target.id === 'kPhone') S.phone = e.target.value; if (e.target.id === 'kNote') S.note = e.target.value;
+    /* Dulu kelewat disinkronkan: akibatnya diketik lalu ketimpa kosong lagi setiap kali panel digambar ulang
+       (mis. pilih metode bayar, isi Uang diterima) -- terasa seperti "harus diisi 2 kali". */
+    if (e.target.id === 'kIdName') S.idName = e.target.value;
     if (e.target.id === 'kSvcAddr') S.svcAddr = e.target.value;
   });
   /* Tombol Simpan ditekan langsung setelah mengetik (mis. Uang diterima): event "change" terjadi di antara

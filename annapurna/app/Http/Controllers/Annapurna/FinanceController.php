@@ -14,6 +14,7 @@ use App\Models\SaleItem;
 use App\Services\PaymentService;
 use App\Support\Audit;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -390,6 +391,101 @@ class FinanceController extends Controller
                 'unit_codes' => $generatedUnits,
             ], 201);
         });
+    }
+
+    /**
+     * POST /api/admin/products/{id}/units/rename
+     * Mengubah kode unit fisik (mis. "EO-SB-01" -> "TENDA-CONSINA-01") TANPA kehilangan riwayatnya
+     * (status, kondisi, log perawatan, jumlah sewa, dll). Dipisah dari sinkronisasi barang biasa
+     * (api/sync/products) karena di sana unit dicari berdasarkan kode: mengganti kode lewat jalur itu
+     * akan membuat baris baru (riwayat lama tertinggal yatim), bukan benar-benar "mengganti nama".
+     * Di sini baris yang sama di-update kolom unit_code-nya di tempat, jadi riwayatnya ikut pindah.
+     */
+    public function renameUnit(Request $request, string $id): JsonResponse
+    {
+        $product = Product::findOrFail($id);
+
+        $validated = $request->validate([
+            'old_code' => ['required', 'string', 'max:50'],
+            'new_code' => ['required', 'string', 'max:50', 'different:old_code'],
+        ]);
+        $newCode = trim($validated['new_code']);
+        if ($newCode === '') {
+            return response()->json(['ok' => false, 'msg' => 'Kode baru tidak boleh kosong.'], 422);
+        }
+
+        return DB::transaction(function () use ($product, $validated, $newCode) {
+            $unit = ProductUnit::where('product_id', $product->id)
+                ->where('unit_code', $validated['old_code'])
+                ->lockForUpdate()->first();
+            if (! $unit) {
+                return response()->json(['ok' => false, 'msg' => "Unit {$validated['old_code']} tidak ditemukan di {$product->name}."], 404);
+            }
+            $clash = ProductUnit::where('unit_code', $newCode)->lockForUpdate()->first();
+            if ($clash) {
+                return response()->json(['ok' => false, 'msg' => "Kode \"{$newCode}\" sudah dipakai unit lain. Pilih kode lain."], 422);
+            }
+
+            $old = $unit->unit_code;
+            $unit->update(['unit_code' => $newCode]);
+            Audit::log('stok', "Ubah kode unit {$product->name}: {$old} -> {$newCode}", $product);
+
+            return response()->json(['ok' => true, 'msg' => "Kode unit diubah: {$old} -> {$newCode}.", 'code' => $newCode]);
+        });
+    }
+
+    /**
+     * POST /api/admin/products/{id}/units/rename-bulk
+     * Menomori ulang SEMUA unit fisik sebuah barang sekaligus dengan satu awalan baru (mis. "TENDA-CONSINA"
+     * -> TENDA-CONSINA-01, -02, dst sesuai urutan unit saat ini), supaya tidak perlu klik "Ubah kode" satu per
+     * satu kalau mau ganti semua. Tetap lewat baris yang sama di database (bukan hapus+buat baru), jadi riwayat
+     * tiap unit (sewa, servis, kondisi) tidak hilang.
+     */
+    public function renameUnitsBulk(Request $request, string $id): JsonResponse
+    {
+        $product = Product::findOrFail($id);
+
+        $validated = $request->validate([
+            'prefix' => ['required', 'string', 'max:40'],
+        ]);
+        $prefix = strtoupper(preg_replace('/[^A-Za-z0-9]+/', '-', trim($validated['prefix'])));
+        $prefix = trim($prefix, '-');
+        if ($prefix === '') {
+            return response()->json(['ok' => false, 'msg' => 'Awalan tidak valid, pakai huruf atau angka.'], 422);
+        }
+
+        try {
+            return DB::transaction(function () use ($product, $prefix) {
+                $units = ProductUnit::where('product_id', $product->id)->lockForUpdate()->orderBy('id')->get();
+                if ($units->isEmpty()) {
+                    return response()->json(['ok' => false, 'msg' => "Barang {$product->name} belum punya unit."], 404);
+                }
+
+                $n = 0;
+                $map = [];
+                foreach ($units as $u) {
+                    $n++;
+                    $code = $prefix.'-'.str_pad((string) $n, 2, '0', STR_PAD_LEFT);
+                    if (strlen($code) > 50) {
+                        return response()->json(['ok' => false, 'msg' => "Awalan terlalu panjang (unit ke-{$n})."], 422);
+                    }
+                    $clash = ProductUnit::where('unit_code', $code)->where('product_id', '!=', $product->id)->exists();
+                    if ($clash) {
+                        return response()->json(['ok' => false, 'msg' => "Kode \"{$code}\" sudah dipakai barang lain, pilih awalan lain."], 422);
+                    }
+                    $map[$u->unit_code] = $code;
+                }
+                foreach ($units as $u) {
+                    $u->update(['unit_code' => $map[$u->unit_code]]);
+                }
+
+                Audit::log('stok', 'Ganti semua kode unit '.$product->name." ke awalan \"{$prefix}\" (".count($map).' unit)', $product);
+
+                return response()->json(['ok' => true, 'msg' => count($map).' kode unit berhasil diubah.', 'map' => $map]);
+            });
+        } catch (QueryException $e) {
+            return response()->json(['ok' => false, 'msg' => 'Ada tabrakan kode saat menyimpan, coba lagi atau pakai awalan lain.'], 409);
+        }
     }
 
     /**

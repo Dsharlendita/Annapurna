@@ -44,6 +44,13 @@
      memakai format lokalenya sendiri (mis. MM/DD/YYYY di Chrome berlocale Inggris) dan ini tidak bisa diatur
      dari halaman. Nilai asli (ISO, dipakai untuk disimpan / dikirim ke server) tidak berubah sama sekali —
      hanya lapisan tampilan: teks bawaan field disembunyikan, lalu ditimpa dengan teks DD/MM/YYYY di atasnya. */
+  /* Kolom yang harus HURUF BESAR semua saat diketik (mis. Nama identitas, biar gampang dicocokkan ke kartu
+     identitas yang biasanya dicetak huruf besar). Mengubah isi beneran (bukan cuma tampilan lewat CSS),
+     supaya yang tersimpan & tercetak juga sudah huruf besar, dan posisi kursor tetap di tempat sambil ngetik. */
+  function capsify(el) {
+    if (!el) return;
+    el.addEventListener('input', () => { const s = el.selectionStart, e = el.selectionEnd; el.value = el.value.toUpperCase(); try { el.setSelectionRange(s, e); } catch (err) { /* abaikan (mis. browser lama) */ } });
+  }
   function maskDateInputs(root) {
     (root || document).querySelectorAll('input[type="date"]:not([data-dmy])').forEach((inp) => {
       inp.setAttribute('data-dmy', '1');
@@ -2176,7 +2183,7 @@
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-pw-toggle]'); if (b) eyeSet(b, b.previousElementSibling && b.previousElementSibling.type === 'password'); });
   document.addEventListener('reset', (e) => e.target.querySelectorAll && e.target.querySelectorAll('[data-pw-toggle]').forEach((b) => eyeSet(b, false)), true);
 
-  window.UI = { varSelect, refundTitle, refundVia, ldNotaCanvas, canvasToPDF, avatar, initials, buyModal, cdSpan, cdText, returnDeadline, $, $$, esc, asset, url, param, safeNext, toast, modal, confirmBox, pill, paymentPill, actualMethod, stars, Cart, quickRent, quickBuy, sizePicker, firstAvailSize, durHint, fillTrip, defaultTrip, variantInfo, printStruk, ldStruk, printAny, reviewPrint, saleUnpaid, receiptPaper: () => DB.receiptCfg().paper, idField, idBind, idRead, saleCanvas, waCompose, changeModal, notifMenu, notifCenter, tripBar, tripModal, tripDefault, orderTracker, productCard, bindProductActions, validate, isEmail, isPhone, fileToDataURL, uploadImage, priceText, downloadCSV, exportExcel, exportPDF, elementToPDF, runExport, bindExport, exportButtons, loadScript, reviewModal, searchProducts, dateGuard, pickNote, forgotOldLink, forgotOldPw, durationChips, tierText, waLink, waContact, refundFields, refundBind, refundRead, refundText, refundPayload, copyText, REFUND_BANKS, sendPreview, pendingPay, pendingPayHtml, helpLine, fineLines, billOf, tagihanCanvas, changeInfo, changesHtml, extensionsHtml, delivNote, activeOrders, notaCanvas, serverLogout, moneyInput, cropImage, paginateScan: () => pgScan(), maskDateInputs, unsavedGuard, BASE };
+  window.UI = { varSelect, refundTitle, refundVia, ldNotaCanvas, canvasToPDF, avatar, initials, buyModal, cdSpan, cdText, returnDeadline, $, $$, esc, asset, url, param, safeNext, toast, modal, confirmBox, pill, paymentPill, actualMethod, stars, Cart, quickRent, quickBuy, sizePicker, firstAvailSize, durHint, fillTrip, defaultTrip, variantInfo, printStruk, ldStruk, printAny, reviewPrint, saleUnpaid, receiptPaper: () => DB.receiptCfg().paper, idField, idBind, idRead, saleCanvas, waCompose, changeModal, notifMenu, notifCenter, tripBar, tripModal, tripDefault, orderTracker, productCard, bindProductActions, validate, isEmail, isPhone, fileToDataURL, uploadImage, priceText, downloadCSV, exportExcel, exportPDF, elementToPDF, runExport, bindExport, exportButtons, loadScript, reviewModal, searchProducts, dateGuard, pickNote, forgotOldLink, forgotOldPw, durationChips, tierText, waLink, waContact, refundFields, refundBind, refundRead, refundText, refundPayload, copyText, REFUND_BANKS, sendPreview, pendingPay, pendingPayHtml, helpLine, fineLines, billOf, tagihanCanvas, changeInfo, changesHtml, extensionsHtml, delivNote, activeOrders, notaCanvas, serverLogout, moneyInput, cropImage, paginateScan: () => pgScan(), maskDateInputs, unsavedGuard, capsify, BASE };
 })();
 
 /* Kolom angka (stok, jumlah, harga): saat diklik isinya terseleksi, dan 0 di depan otomatis hilang saat diketik (9 → 9, bukan 09) */

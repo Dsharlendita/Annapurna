@@ -1104,7 +1104,7 @@ Terima kasih atas kesabarannya.`;
         ${b.deposit ? `<label class="chk-line dep-line"><input type="checkbox" id="oDep"> <span><b>Jaminan ${rupiah(b.deposit)} sudah diterima</b><small>Dikembalikan saat barang kembali, bisa dipotong denda.</small></span></label>` : ''}
 `,
         foot: `<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="oSave"><i class="fa-solid fa-check"></i> Simpan &amp; tandai disewa</button>` });
-      bindExtras(m); UI.idBind(m.el, 'oId'); bindUnitSummary(m);
+      bindExtras(m); UI.idBind(m.el, 'oId'); bindUnitSummary(m); UI.capsify(m.$('#oIdName'));
       m.$('#oKel').addEventListener('change', () => m.$('#oKelW').classList.remove('err'));
       const sb = settleBox(m, b, { stage: 'keluar' });
       /* Kondisi umum saat keluar tidak ditanyakan lagi: kondisi sudah tercatat per unit, catatan untuk pengecualian */
@@ -1482,7 +1482,9 @@ Terima kasih atas kesabarannya.`;
           log(nb, `Sewa diperpanjang sampai ${D.fmtDate(nb.end, true)}`, 'perpanjangan', `${req ? 'Menyetujui' : 'Mencatat'} perpanjangan ${NO(nb)} sampai ${D.fmtDate(nb.end, true)}`, [{ field: 'Tanggal kembali', from: D.fmtDate(oldEnd, true), to: D.fmtDate(nb.end, true) }, { field: 'Total', from: rupiah(oldTotal), to: rupiah(nb.total) }]);
           DB.saveBooking(nb);
           DB.notify(nb.customer.email, 'Sewa diperpanjang', `${NO(nb)} diperpanjang sampai ${D.fmtDate(nb.end, true)}. Total sewa sekarang ${rupiah(nb.total)}${paidNow ? ' (biaya perpanjangan sudah dibayar)' : ', biaya perpanjangan dibayar saat pengembalian'}.`, `pesanan?id=${nb.id}`);
-          m.close(); toast('Perpanjangan disimpan.'); done && done(); return;
+          m.close(); toast('Perpanjangan disimpan.'); done && done();
+          afterSavePrint(nb, `Perpanjang sewa · ${NO(nb)}`, `Sewa <strong>${esc(itemsText(nb))}</strong> diperpanjang sampai <b>${D.fmtDate(nb.end, true)}</b>. Total sewa sekarang ${rupiah(nb.total)}.`);
+          return;
         }
         b.end = to; Rules.recalc(b);
         if (m.$('#exPaid').checked && m.$('#exPaidW').style.display !== 'none') b.payments.push({ at: D.nowStamp(), amount: r.cost, type: 'Perpanjangan' });
@@ -1494,6 +1496,7 @@ Terima kasih atas kesabarannya.`;
         DB.saveBooking(b);
         DB.notify(b.customer.email, 'Sewa diperpanjang', `${NO(b)} diperpanjang sampai ${D.fmtDate(to, true)}. Tambahan biaya ${rupiah(r.cost)}${m.$('#exPaid').checked ? ' (sudah dibayar)' : ', dibayar saat pengembalian'}.`, `pesanan?id=${b.id}`);
         m.close(); toast('Perpanjangan disimpan.'); done && done();
+        afterSavePrint(b, `Perpanjang sewa · ${NO(b)}`, `Sewa <strong>${esc(itemsText(b))}</strong> diperpanjang sampai <b>${D.fmtDate(b.end, true)}</b>. Total sewa sekarang ${rupiah(b.total)}.`);
       });
       const no = m.$('#exNo'); if (no) no.addEventListener('click', async () => {
         const r = await confirmBox({ title: 'Tolak perpanjangan?', text: 'Customer akan diberi tahu.', ok: 'Tolak', danger: true, input: { label: 'Alasan (opsional)' } }); if (r === false) return;
@@ -1521,7 +1524,9 @@ Terima kasih atas kesabarannya.`;
           log(nb, `Ganti barang di toko: ${r.qty}× ${r.line.name} → ${r.toName}`, 'pergantian', `Mencatat ganti barang di toko ${NO(nb)}: ${r.qty}× ${r.line.name} → ${r.toName}`, [{ field: 'Barang', from: `${r.qty}× ${r.line.name}`, to: `${r.qty}× ${r.toName}` }, ...(r.oldCond ? [{ field: 'Kondisi barang lama', from: '', to: r.oldCond }] : [])]);
           DB.saveBooking(nb);
           DB.notify(nb.customer.email, 'Barang sewa diganti', `${r.qty}× ${r.line.name} diganti ${r.toName} (${NO(nb)}). Total sewa sekarang ${rupiah(nb.total)}.`, `pesanan?id=${nb.id}`);
-          toast('Penggantian barang disimpan.'); done && done(); return true;
+          toast('Penggantian barang disimpan.'); done && done();
+          afterSavePrint(nb, `Ganti barang · ${NO(nb)}`, `${r.qty}× <strong>${esc(r.line.name)}</strong> diganti <strong>${esc(r.toName)}</strong>. Total sewa sekarang ${rupiah(nb.total)}.`);
+          return true;
         }
         const ch = { id: 'CHG-' + Date.now(), at: D.nowStamp(), lineIndex: r.lineIndex, fromId: r.line.refId, fromName: r.line.name, toId: r.p.id, toName: r.toName, toSize: r.size || null, qty: r.qty, diff: r.diff, reason: r.reason, source: 'toko', by: me.name };
         const res = DB.applyBookingChange(b, ch);
@@ -1538,6 +1543,7 @@ Terima kasih atas kesabarannya.`;
         DB.saveBooking(b);
         DB.notify(b.customer.email, 'Barang sewa diganti', `${r.qty}× ${ch.fromName} diganti ${ch.toName} (${NO(b)}). Total sewa sekarang ${rupiah(b.total)}.`, `pesanan?id=${b.id}`);
         toast('Penggantian barang disimpan.'); done && done();
+        afterSavePrint(b, `Ganti barang · ${NO(b)}`, `${r.qty}× <strong>${esc(ch.fromName)}</strong> diganti <strong>${esc(ch.toName)}</strong>. Total sewa sekarang ${rupiah(b.total)}.`);
       } });
     },
     async rejectChange(b, ch) {

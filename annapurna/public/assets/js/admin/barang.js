@@ -175,7 +175,7 @@
             <details class="more-box pf-more"><summary><i class="fa-solid fa-plus"></i> Pengaturan lain <span class="opt">(merek, kode barang, kondisi, label)</span></summary><div class="more-in">
             <div class="grid-3">
               <div class="field"><label>Merek <span class="opt">(opsional)</span></label><input class="input" name="brand" value="${esc(p.brand || '')}" placeholder="Ketik baru atau pilih yang sudah ada" list="brandL" autocomplete="off"><datalist id="brandL">${BRANDS.map((b0) => `<option value="${esc(b0)}">`).join('')}</datalist><span class="hint">${BRANDS.length ? `Sudah tercatat: ${BRANDS.slice(0, 8).map(esc).join(', ')}${BRANDS.length > 8 ? '…' : ''}. Huruf besar/kecil disamakan otomatis.` : 'Ketik nama merek.'}</span></div>
-              <div class="field" id="skuF"><label>Kode barang / SKU <span class="opt">(opsional)</span></label><input class="input" name="sku" value="${esc(p.sku || '')}" placeholder="JKT-WP-01"></div>
+              <div class="field" id="skuF"><label>Kode barang / SKU <span class="opt">(opsional)</span></label><input class="input" name="sku" value="${esc(p.sku || '')}" placeholder="JKT-WP-01"><span class="hint">Jadi awalan kode unit baru. Kode unit lama diubah lewat Daftar unit.</span></div>
               <div class="field" data-k="rent"><label>Kondisi</label><input class="input" name="cond" list="condL" autocomplete="off" placeholder="Ketik baru atau pilih yang sudah ada" value="${esc(p.cond || '')}"><datalist id="condL">${DB.COND_LIST.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
             </div>
             <div class="grid-2">
@@ -1093,7 +1093,7 @@
           <td><span class="pill ${S.tone} plain">${esc(S.l)}</span>${S.k === 'perbaikan' ? `<small class="issue">${esc(ci.issue || '')}</small>` : S.k === 'cuci' && ci.booking ? `<small>dari ${ci.booking}</small>` : ''}</td>
           <td class="num">${u.rents}×</td>
           <td>${!every ? '<span class="muted">Belum dijadwalkan</span>' : due ? '<span class="pill amber plain">Perlu servis</span>' : `<span class="muted">${u.sinceService}/${every}×</span>`}<small>${u.lastService ? 'terakhir ' + D.fmtDate(u.lastService) : 'belum pernah'}</small></td>
-          <td><div class="acts">${acts}<button class="btn btn-light btn-xs" data-ulog="${u.code}" title="Riwayat unit"><i class="fa-solid fa-clock-rotate-left"></i></button>${off || S.k === 'out' ? '' : `<button class="btn btn-light btn-xs" data-uoff="${u.code}" title="Nonaktifkan unit (hilang / rusak total)"><i class="fa-solid fa-ban"></i></button>`}</div></td></tr>`; };
+          <td><div class="acts">${acts}<button class="btn btn-light btn-xs" data-ulog="${u.code}" title="Riwayat unit"><i class="fa-solid fa-clock-rotate-left"></i></button><button class="btn btn-light btn-xs" data-urename="${u.code}" title="Ubah kode unit"><i class="fa-solid fa-pen"></i></button>${off || S.k === 'out' ? '' : `<button class="btn btn-light btn-xs" data-uoff="${u.code}" title="Nonaktifkan unit (hilang / rusak total)"><i class="fa-solid fa-ban"></i></button>`}</div></td></tr>`; };
       /* Filter & kelompok per kombinasi (ukuran / warna) supaya unit mudah dicari */
       const stOf = (u) => (u.status !== 'aktif' ? 'off' : st(u).k);
       const pass = (u) => { const [a, b2] = sz ? DB.vParts(p, u.size) : ['', '']; return (!UF.v1 || a === UF.v1) && (!UF.v2 || b2 === UF.v2) && (!UF.st || stOf(u) === UF.st); };
@@ -1112,7 +1112,7 @@
         <div class="table-wrap"><table class="table"><thead><tr><th>Kode</th>${sz ? `<th>${esc(DB.variantLabel(p))}</th>` : ''}<th>Status</th><th class="num">Disewa</th><th>Servis berkala</th><th class="num">Aksi</th></tr></thead><tbody>
         ${groups.map((g) => (sz ? grpHead(g) : '') + g.L.map(rowOf).join('')).join('') || `<tr><td colspan="${COLS}" class="muted" style="text-align:center;padding:18px">Tidak ada unit yang cocok dengan filter.</td></tr>`}
         </tbody></table></div>
-        <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${sz ? `<select class="select sm" id="uSize" style="width:auto">${p.variant.options.map((o) => `<option>${esc(o.name)}</option>`).join('')}</select>` : ''}<button type="button" class="btn btn-primary btn-sm" id="uAdd"><i class="fa-solid fa-truck-ramp-box"></i> Tambah unit (restock)</button><span class="muted" style="font-size:12.5px">Harga beli dicatat sebagai pengeluaran Rental.</span></div>`;
+        <div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${sz ? `<select class="select sm" id="uSize" style="width:auto">${p.variant.options.map((o) => `<option>${esc(o.name)}</option>`).join('')}</select>` : ''}<button type="button" class="btn btn-primary btn-sm" id="uAdd"><i class="fa-solid fa-truck-ramp-box"></i> Tambah unit (restock)</button><button type="button" class="btn btn-light btn-sm" id="uRenameBulk" ${U.length ? '' : 'disabled'}><i class="fa-solid fa-pen"></i> Ganti semua kode sekaligus</button><span class="muted" style="font-size:12.5px">Harga beli dicatat sebagai pengeluaran Rental. "Ganti semua kode" menomori ulang semua unit barang ini pakai awalan baru (riwayat tiap unit tetap aman).</span></div>`;
     };
     const p0 = DB.product(pid);
     const m = modal({ title: `Daftar unit & kondisi · ${esc(p0.name)}`, size: 'xl', body: '<div></div>', foot: '<button class="btn btn-primary" data-close>Selesai</button>' });
@@ -1120,6 +1120,25 @@
     body.addEventListener('click', async (e) => {
       const uf = e.target.closest('[data-uf]'); if (uf) { const [k, v] = uf.dataset.uf.split('|'); UF[k] = v; draw(); return; }
       const svc = e.target.closest('[data-usvc]'), lg = e.target.closest('[data-ulog]'), off = e.target.closest('[data-uoff]'), on = e.target.closest('[data-uon]');
+      const ren = e.target.closest('[data-urename]');
+      if (ren) {
+        const oldCode = ren.dataset.urename;
+        const r = await confirmBox({ title: `Ubah kode unit ${oldCode}`, text: 'Riwayat sewa, perawatan, dan kondisi unit ini tidak akan hilang — hanya kodenya yang berganti.', ok: 'Simpan kode baru', input: { label: 'Kode baru', value: oldCode, required: true, error: 'Kode tidak boleh kosong.', placeholder: 'Contoh: TENDA-CONSINA-01' } });
+        if (r === false || r == null) return;
+        const newCode = String(r).trim();
+        if (!newCode || newCode === oldCode) return;
+        const clash = DB.get('products').some((x) => (x.units || []).some((u) => u.code === newCode));
+        if (clash) { toast(`Kode "${newCode}" sudah dipakai unit lain.`, 'err'); return; }
+        if (!window.Api) { toast('Tidak bisa menyambung ke server, coba lagi.', 'err'); return; }
+        Api.post(`api/admin/products/${encodeURIComponent(pid)}/units/rename`, { old_code: oldCode, new_code: newCode }, { redirectOn401: false })
+          .then((res) => {
+            if (!res || res.ok === false) { toast(`Gagal mengubah kode: ${(res && res.msg) || 'coba lagi.'}`, 'err'); return; }
+            DB.updateUnit(pid, oldCode, { code: newCode }, `Ubah kode unit: ${oldCode} → ${newCode}`);
+            toast(`Kode unit diubah jadi ${newCode}.`); draw();
+          })
+          .catch(() => toast('Gagal menghubungi server, coba lagi.', 'err'));
+        return;
+      }
       const wsh = e.target.closest('[data-uwash]'), brk = e.target.closest('[data-ubroke]'), cln = e.target.closest('[data-uclean]');
       if (wsh) { DB.setCare(pid, wsh.dataset.uwash, 'cuci'); toast(`${wsh.dataset.uwash} masuk antrian cuci.`); draw(); return; }
       if (cln) { DB.finishCare(pid, cln.dataset.uclean); toast(`${cln.dataset.uclean} sudah bersih dan siap disewa.`); draw(); return; }
@@ -1127,6 +1146,22 @@
         if (r === false) return; DB.setCare(pid, brk.dataset.ubroke, 'perbaikan', { issue: r }); toast('Unit masuk daftar perbaikan.'); draw(); return; }
       /* Tambah unit = pembelian barang sewa → lewat Restock supaya harga beli tercatat di pengeluaran Rental */
       if (e.target.closest('#uAdd')) { restockModal(pid, { size: m.$('#uSize') ? m.$('#uSize').value : '', onDone: draw }); return; }
+      if (e.target.closest('#uRenameBulk')) {
+        const p1 = DB.product(pid); const total = (p1.units || []).length;
+        const r1 = await confirmBox({ title: `Ganti semua kode unit · ${p1.name}`, text: `Semua ${total} unit di barang ini akan diberi kode baru berurutan memakai awalan ini, mis. "AWALAN-01", "AWALAN-02", dst sesuai urutan unit sekarang. Riwayat sewa/servis/kondisi tiap unit tetap aman, cuma kodenya yang berubah.`, ok: 'Ganti semua', input: { label: 'Awalan kode baru', required: true, error: 'Awalan tidak boleh kosong.', placeholder: 'Contoh: TENDA-CONSINA' } });
+        if (r1 === false || r1 == null) return;
+        const prefix = String(r1).trim(); if (!prefix) return;
+        if (!window.Api) { toast('Tidak bisa menyambung ke server, coba lagi.', 'err'); return; }
+        Api.post(`api/admin/products/${encodeURIComponent(pid)}/units/rename-bulk`, { prefix }, { redirectOn401: false })
+          .then((res) => {
+            if (!res || res.ok === false) { toast(`Gagal mengubah kode: ${(res && res.msg) || 'coba lagi.'}`, 'err'); return; }
+            const map = res.map || {};
+            Object.entries(map).forEach(([oldC, newC]) => { if (oldC !== newC) DB.updateUnit(pid, oldC, { code: newC }, `Ubah kode unit (massal): ${oldC} → ${newC}`); });
+            toast(`${Object.keys(map).length} kode unit berhasil diubah.`); draw();
+          })
+          .catch(() => toast('Gagal menghubungi server, coba lagi.', 'err'));
+        return;
+      }
       if (svc) {
         const code = svc.dataset.usvc;
         const mm = modal({ guard: true, title: `Perawatan berkala · ${code}`, body: `<p class="muted" style="font-size:13px;margin-bottom:10px">Pengecekan rutin setiap ${p0.serviceEvery || DB.settings().serviceEvery || 10} kali sewa. Untuk kerusakan gunakan tombol <b>Rusak</b>.</p><div class="field"><label>Yang dicek / dikerjakan</label><textarea class="textarea" id="svN" placeholder="Contoh: cek frame & pasak, lapisi ulang anti air"></textarea></div>

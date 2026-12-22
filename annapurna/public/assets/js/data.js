@@ -959,6 +959,9 @@
   }
 
   /* ---------- Unit fisik (nomor inventaris) ---------- */
+  /* Awalan kode unit baru diturunkan dari Kode barang/SKU (atau id kalau SKU kosong). Kode unit yang SUDAH ada
+     tidak ikut berubah hanya karena SKU diubah -- itu diubah satu per satu lewat tombol "Ubah kode" di Daftar
+     unit & kondisi (lihat data-urename di admin/barang.js + FinanceController::renameUnit). */
   const unitPrefix = (p) => String(p.sku || p.id).toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/-?0*1$/, '').replace(/-$/, '') || p.id.toUpperCase();
   const tracked = (p) => !!(p && p.rent > 0);
   function newUnit(p, size, n) {

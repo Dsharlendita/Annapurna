@@ -202,6 +202,8 @@ Route::prefix('api/admin')->name('api.admin.')->middleware(['auth', 'role:admin,
         Route::post('/keuangan/{id}/batal', 'voidTransaction')->name('keuangan.void');
         Route::post('/products/{id}/restock', 'restock')->name('products.restock');
         Route::post('/produk/{id}/restock', 'restock')->name('produk.restock');
+        Route::post('/products/{id}/units/rename', 'renameUnit')->name('products.unit.rename');
+        Route::post('/products/{id}/units/rename-bulk', 'renameUnitsBulk')->name('products.unit.renameBulk');
         Route::post('/pembayaran/{id}/verifikasi', 'verifyPayment')->name('pembayaran.verifikasi');
     });
 

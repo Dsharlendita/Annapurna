@@ -77,21 +77,32 @@
     const prevFocus = document.activeElement;
     const close = () => { m.classList.remove('open'); document.removeEventListener('keydown', onKey); setTimeout(() => m.remove(), 200); document.body.style.overflow = ''; prevFocus && prevFocus.focus && prevFocus.focus(); };
     const isTop = () => { const all = document.querySelectorAll('.modal'); return all[all.length - 1] === m; };
-    /* guard: modal input data (Kasir, Catat Barang Keluar, Barang Kembali, dll. yang butuh banyak field) tidak boleh
-       tertutup gara-gara klik backdrop atau tombol Escape, supaya data yang sudah diisi tidak hilang & tidak perlu
-       diisi ulang dari nol. Beda dari `locked` (dipakai untuk alur wajib bertahap seperti selesai-laundry): tombol X
-       di header dan tombol apa pun ber-atribut [data-close] (mis. "Batal") tetap berfungsi seperti biasa. */
-    const closeAllowed = !locked && !guard;
+    /* guard: modal input data (Kasir, Catat Barang Keluar, Barang Kembali, form Barang, dll. yang butuh banyak
+       field) melacak apakah isinya sudah diubah (dirty). Selama belum diubah, tombol X / klik backdrop / Escape
+       menutup modal seperti biasa -- tidak ada yang hilang jadi tidak perlu basa-basi. Begitu sudah diubah,
+       ketiga cara itu memunculkan konfirmasi "Perubahan belum disimpan" dulu sebelum benar-benar menutup, supaya
+       isian tidak hilang karena kesenggol/kepencet tanpa sengaja. Beda dari `locked` (dipakai untuk alur wajib
+       bertahap seperti selesai-laundry): modal `locked` tidak punya tombol X sama sekali dan backdrop/Escape
+       selalu diblokir total, tanpa pengecualian. */
+    let dirty = false;
+    if (guard) { const markDirty = () => { dirty = true; }; m.addEventListener('input', markDirty); m.addEventListener('change', markDirty); }
+    const closeAllowed = !locked;
+    const requestClose = () => {
+      if (guard && dirty) {
+        confirmBox({ title: 'Perubahan belum disimpan', text: 'Isian yang sudah kamu ubah di form ini akan hilang kalau ditutup sekarang tanpa disimpan. Tutup tanpa menyimpan?', ok: 'Ya, tutup tanpa simpan', danger: true })
+          .then((ok) => { if (ok) close(); });
+      } else close();
+    };
     const onKey = (e) => {
       if (!isTop()) return;
-      if (e.key === 'Escape') { if (closeAllowed) close(); return; }
+      if (e.key === 'Escape') { if (closeAllowed) requestClose(); return; }
       if (e.key === 'Tab') { /* fokus tidak keluar dari jendela */
         const f = [...m.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
         if (!f.length) return; const first = f[0], last = f[f.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
     };
-    m.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || (closeAllowed && e.target === m)) close(); });
+    m.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || (closeAllowed && e.target === m)) requestClose(); });
     /* Saran datalist (Merek/Kondisi/Label/Atribut, dll.) adalah popup bawaan browser yang tidak ikut pindah saat
        area modal di-scroll (bug lama di banyak browser), jadi kelihatan "nyangkut" mengambang di atas konten lain.
        Satu-satunya cara menutupnya: lepas fokus dari kotaknya begitu modal ini di-scroll. */

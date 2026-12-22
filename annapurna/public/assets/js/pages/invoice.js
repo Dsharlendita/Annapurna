@@ -49,7 +49,7 @@
   else if (isRent && UI.billOf(x).late) { stamp = `TERLAMBAT ${UI.billOf(x).late} MALAM`; stampColor = '#b42318'; }
   else if (isRent && UI.billOf(x).dueToday) { stamp = 'JATUH TEMPO HARI INI'; stampColor = '#b7791f'; }
   else if (sisa <= 0) { stamp = 'LUNAS'; stampColor = '#1f4d2f'; }
-  else if (paid > 0) { stamp = 'DP DIBAYAR'; stampColor = '#b7791f'; }
+  else if (paid > 0) { stamp = isRent && x.paymentOption === 'full' ? 'SEBAGIAN DIBAYAR' : 'DP DIBAYAR'; stampColor = '#b7791f'; }
   else if (!isLd && UI.pendingPay(x)) { stamp = 'MENUNGGU VERIFIKASI'; stampColor = '#2b5aa8'; }
   else { stamp = 'BELUM DIBAYAR'; stampColor = '#b7791f'; }
 
@@ -103,13 +103,13 @@
       <div class="inv-qr"><div id="invQr"></div><small>Tunjukkan QR ini ke staff</small></div>
     </div>
     <div class="inv-meta">
-      <div><h5>Ditagihkan kepada</h5><strong>${esc(x.customer.name)}</strong><br>${esc(x.customer.phone)}${x.customer.email ? '<br>' + esc(x.customer.email) : ''}</div>
+      <div><h5>Ditagihkan kepada</h5><strong>${esc(x.customer.name)}</strong><br>${esc(x.customer.phone)}${x.customer.email ? '<br>' + esc(x.customer.email) : ''}${isRent && x.idType ? `<div style="margin-top:6px;font-size:13px">Identitas jaminan: ${esc(x.idType)}${x.idName ? ` — ${esc(x.idName)}` : ''}</div>` : ''}</div>
       <div><h5>${isRent ? 'Detail sewa' : isLd ? 'Detail laundry' : 'Detail pesanan'}</h5>
         ${isLd ? `<div>Diterima: ${D.fmtDateTime(x.createdAt)}</div><div>Estimasi selesai: <strong>${D.fmtDate(Laundry.est(x), true)}</strong></div><div>Pengambilan: Antar &amp; ambil sendiri di toko</div>` : ''}
         ${isRent ? `<div>Periode: <strong>${D.fmtRange(x.start, x.end)}</strong> (${x.days} malam · kembali maks. pukul ${String(st.returnTime || '22:00').replace(':', '.')} WIB)</div><div>Ambil: ${D.fmtDate(x.start, true)} · Kembali: ${D.fmtDate(x.end, true)}</div>` : ''}
         ${isLd ? '' : `<div>Pengambilan: ${isRent ? esc(Ann.Svc.label(x)) : saleDel ? 'Dikirim ke alamat' : 'Ambil di toko'}</div>`}${isRent && Ann.Svc.has(x) ? `<div>Layanan: ${esc(Ann.Svc.brief(x))}</div>${(x.deliv || {}).courier ? `<div>Pengantar: <strong>${esc(x.deliv.courier)}${x.deliv.courierPhone ? ' · ' + esc(x.deliv.courierPhone) : ''}</strong></div>` : ''}` : ''}${saleDel ? `<div>Alamat antar: ${esc((x.deliv || {}).address || '-')}</div>${Ann.Svc.shipRows(x).map(([, l, v]) => `<div>${esc(l)}: <strong>${esc(v)}</strong></div>`).join('')}` : ''}
-        <div>Pembayaran: ${esc(isLd ? ((x.payments || []).slice(-1)[0] || {}).via || '-' : x.method || '-')}</div>
-        <div style="margin-top:6px">${saleDel ? '<span class="svc-tag antar"><i class="fa-solid fa-truck-fast"></i> Diantar</span> ' : ''}${isRent ? pill('rental', x.status) : isLd ? pill('laundry', x.status) : pill('sale', x.status)} ${pill('payment', isLd ? (paid >= total ? 'paid' : 'unpaid') : x.paymentStatus)}</div>
+        <div>Pembayaran: ${esc(isLd ? ((x.payments || []).slice(-1)[0] || {}).via || '-' : UI.actualMethod(x))}</div>
+        <div style="margin-top:6px">${saleDel ? '<span class="svc-tag antar"><i class="fa-solid fa-truck-fast"></i> Diantar</span> ' : ''}${isRent ? pill('rental', x.status) : isLd ? pill('laundry', x.status) : pill('sale', x.status)} ${isRent ? UI.paymentPill(x) : pill('payment', isLd ? (paid >= total ? 'paid' : 'unpaid') : x.paymentStatus)}</div>
       </div>
     </div>
     <div class="table-wrap" data-no-paginate><table class="table inv-items">
@@ -129,10 +129,15 @@
       ${!isLd && x.settleDisc && +x.settleDisc.amount ? `<div class="kv"><span>Diskon pelunasan · ${esc(x.settleDisc.reason || '')}</span><span style="color:var(--g700)">− ${rupiah(x.settleDisc.amount)}</span></div>` : ''}
       ${isRent && x.fine ? `<div class="kv"><span>Denda / biaya tambahan</span><span>${rupiah(x.fine)}</span></div>` : ''}
       <div class="kv total"><span>${isRent && CI.ok.length ? 'Total baru' : 'Total'}</span><span>${rupiah(total)}</span></div>
-      ${isRent ? (dpPaid ? `<div class="kv"><span>DP sudah dibayar</span><span>${rupiah(dpPaid)}</span></div>` : `<div class="kv"><span>DP ${st.dpPercent}% yang harus dibayar</span><span>${rupiah(x.dp)}</span></div>`) : ''}
+      ${isRent && x.status !== 'dibatalkan' && sisa === 0 && !refunded && !BL.late && !(!isLd && UI.pendingPay(x))
+        /* Sudah lunas sepenuhnya: ringkas jadi satu baris, tidak perlu lagi baris DP/Dibayar/Sisa yang berulang. */
+        ? `<div class="kv hl"><span>Sudah Lunas</span><span>${rupiah(paid)}</span></div>`
+        : `${isRent ? (x.paymentOption === 'full'
+            ? (dpPaid ? `<div class="kv"><span>Sudah dibayar (Lunas)</span><span>${rupiah(dpPaid)}</span></div>` : `<div class="kv"><span>Total yang harus dibayar (Lunas)</span><span>${rupiah(x.dp)}</span></div>`)
+            : (dpPaid ? `<div class="kv"><span>DP sudah dibayar</span><span>${rupiah(dpPaid)}</span></div>` : `<div class="kv"><span>DP ${st.dpPercent}% yang harus dibayar</span><span>${rupiah(x.dp)}</span></div>`)) : ''}
       <div class="kv hl"><span>Sudah dibayar${!isLd && UI.pendingPay(x) ? ' (terverifikasi)' : ''}</span><span>${rupiah(paid)}</span></div>${isLd ? '' : UI.pendingPayHtml(x)}
       ${refunded ? `<div class="kv"><span>Dikembalikan</span><span>− ${rupiah(refunded)}</span></div>` : ''}
-      ${x.status !== 'dibatalkan' ? `<div class="kv"><span>${isRent && ['menunggu_pembayaran', 'menunggu_konfirmasi', 'dikonfirmasi'].includes(x.status) ? 'Sisa dibayar saat ambil' : 'Sisa pembayaran'}</span><strong>${rupiah(sisa)}</strong></div>` : ''}${BL.late ? `<div class="kv"><span>Denda keterlambatan (${BL.late} malam)</span><span style="color:#b42318;font-weight:700">${rupiah(BL.fine)}</span></div><div class="kv total" style="color:#b42318"><span>Total dibayar saat kembali</span><span>${rupiah(sisa + BL.fine)}</span></div>` : ''}${isRent && CI.all.some((c) => c.status === 'menunggu') ? '<p class="muted" style="font-size:12px;margin-top:6px">Ada permintaan ganti barang yang masih menunggu persetujuan admin, belum dihitung di total.</p>' : ''}
+      ${x.status !== 'dibatalkan' ? `<div class="kv"><span>${isRent && ['menunggu_pembayaran', 'menunggu_konfirmasi', 'dikonfirmasi'].includes(x.status) ? 'Sisa dibayar saat ambil' : 'Sisa pembayaran'}</span><strong>${rupiah(sisa)}</strong></div>` : ''}`}${BL.late ? `<div class="kv"><span>Denda keterlambatan (${BL.late} malam)</span><span style="color:#b42318;font-weight:700">${rupiah(BL.fine)}</span></div><div class="kv total" style="color:#b42318"><span>Total dibayar saat kembali</span><span>${rupiah(sisa + BL.fine)}</span></div>` : ''}${isRent && CI.all.some((c) => c.status === 'menunggu') ? '<p class="muted" style="font-size:12px;margin-top:6px">Ada permintaan ganti barang yang masih menunggu persetujuan admin, belum dihitung di total.</p>' : ''}
     </div></div>
     ${svcBill()}
     </div>

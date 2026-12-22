@@ -292,7 +292,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .input.err, .select.err, .textarea.err { border-color: var(--red); }
 .select { -webkit-appearance: none; -moz-appearance: none; appearance: none; padding-right: 40px; cursor: pointer; text-overflow: ellipsis; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' fill='none'%3E%3Cpath d='M1.5 1.5L6 6l4.5-4.5' stroke='%231f4d2f' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 15px center; background-size: 12px 8px; }
 .select::-ms-expand { display: none; }
-.field .hint { font-size: 12px; color: var(--muted); }
+.field .hint, .hint { font-size: 12px; color: var(--muted); }
 .field .error { font-size: 12.5px; color: var(--red); }
 .textarea { min-height: 96px; resize: vertical; }
 .input-icon { position: relative; }
@@ -302,6 +302,30 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .input-icon .toggle-pw:hover { color: var(--g700); background: var(--g50); }
 .input-icon .toggle-pw i { position: static; transform: none; font-size: 15px; line-height: 1; }
 .input-icon .input:has(+ .toggle-pw), .input-icon .toggle-pw ~ .input { padding-right: 46px; }
+/* Tampilan DD/MM/YYYY (format Indonesia) untuk <input type="date"> — lihat UI.maskDateInputs() di ui.js.
+   Hanya lapisan tampilan: value asli (ISO, dipakai untuk disimpan / dikirim) tidak berubah sama sekali. */
+.dmy-wrap { position: relative; display: inline-block; vertical-align: middle; max-width: 100%; }
+.field > .dmy-wrap, .grid-2 > .dmy-wrap, .grid-3 > .dmy-wrap, .rt-when + div > .dmy-wrap { display: block; width: 100%; }
+.dmy-wrap input[type="date"] { color: transparent; }
+.dmy-wrap input[type="date"]::-webkit-datetime-edit { color: transparent; }
+.dmy-wrap input[type="date"]::-webkit-datetime-edit-fields-wrapper { color: transparent; }
+/* Sebagian browser (terutama Safari/WebView di HP) tidak menghormati color:transparent di atas, jadi teks
+   bawaan tetap kelihatan. Supaya tetap aman di semua browser, teks DD/MM/YYYY (.dmy-disp) dibuat jadi lapisan
+   SOLID yang benar-benar menutupi area teks field asli (bukan cuma ditumpuk transparan), menyisakan ruang
+   di kanan untuk ikon kalender bawaan browser supaya tetap kelihatan & bisa diklik. */
+.dmy-disp { position: absolute; top: 1px; left: 1px; right: 34px; bottom: 1px; display: flex; align-items: center; pointer-events: none; color: var(--ink, #1f2d24); white-space: nowrap; background: #fff; border-radius: 8px; padding-left: inherit; overflow: hidden; }
+.dmy-disp.empty::before { content: 'dd/mm/yyyy'; color: var(--muted, #8a958d); }
+.rep-range .dmy-wrap { flex: 1; min-width: 140px; }
+.keu-dates .dmy-wrap { width: 150px; }
+.tb-in .dmy-wrap { width: 100%; }
+.tb-in .dmy-wrap input[type="date"] { width: 100%; box-sizing: border-box; }
+
+/* Indikator "ada perubahan belum disimpan" — lihat UI.unsavedGuard() di ui.js. Badge melayang di pojok bawah
+   layar + highlight berdenyut pada tombol simpan, supaya user pasti sadar & tidak lupa klik Simpan. */
+@keyframes unsavedPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(197, 130, 20, .45); } 50% { box-shadow: 0 0 0 7px rgba(197, 130, 20, 0); } }
+.unsaved-badge { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 1200; background: #9a6508; color: #fff; font-size: 13px; font-weight: 600; padding: 9px 16px; border-radius: 999px; box-shadow: 0 6px 18px rgba(0, 0, 0, .18); display: flex; align-items: center; gap: 8px; animation: unsavedFadeIn .18s ease; }
+@keyframes unsavedFadeIn { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+.unsaved-hl { animation: unsavedPulse 1.4s ease-in-out infinite; outline: 2px solid #c58214; outline-offset: 2px; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 16px; }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; cursor: pointer; }
@@ -1552,6 +1576,10 @@ body:has(.modal.open) .ai-fab, body:has(.modal.open) .to-top { opacity: 0; visib
 .cond-list { display: grid; gap: 10px; }
 .cond-row { display: grid; grid-template-columns: 1.3fr auto 130px 150px 90px 36px; gap: 12px; align-items: center; }
 .cond-row .input, .cond-row .select { padding: 8px 10px; font-size: 13.5px; }
+.badge-row { display: grid; grid-template-columns: 1.3fr 70px 130px 100px 36px; gap: 12px; align-items: center; }
+.badge-row .input, .badge-row .select { padding: 8px 10px; font-size: 13.5px; }
+.badge-row input[type="color"] { width: 100%; height: 36px; padding: 2px; border: 1px solid #cfe0d2; border-radius: 8px; cursor: pointer; background: none; }
+@media (max-width: 760px) { .badge-row { grid-template-columns: 1fr 50px 1fr; } }
 .switch { display: inline-flex; gap: 8px; align-items: center; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .switch input { width: 16px; height: 16px; accent-color: var(--g700); }
 .switch span:empty { display: none; }
@@ -1602,6 +1630,9 @@ body:has(.modal.open) .ai-fab, body:has(.modal.open) .to-top { opacity: 0; visib
 .photo-up.err { border-color: var(--red); }
 .photo-prev img { height: 72px; border-radius: 8px; }
 .pf-mini { font-size: 13px; margin: 14px 0 8px; color: var(--ink-2); }
+.badge-color-pick { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.badge-color-pick input[type="color"] { width: 36px; height: 32px; padding: 2px; border: 1px solid #cfe0d2; border-radius: 8px; cursor: pointer; background: none; }
+.badge-color-pick .bcp-preview { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; font-weight: 600; }
 .var-row.off { background: var(--g50); }
 .var-row.off .var-chk b { color: var(--muted); }
 .var-chk { display: flex; gap: 8px; align-items: center; }
@@ -2555,11 +2586,8 @@ label .opt { font-weight: 500; color: var(--muted); font-size: .92em; }
 .pc-badge.auto.terlaris { background: var(--orange); color: #fff; }
 .pc-badge.auto.hampir { background: #fdecea; color: #b42318; }
 .pc-badge.auto.rating { background: #fff6dc; color: #8a5a12; }
-.pc-badge.adm { background: rgba(255, 255, 255, .94); color: var(--g800); }
-.pc-badge.adm.baru { background: var(--g700); color: #fff; }
-.pc-badge.adm.premium { background: #1d2a22; color: #f3d68b; }
-.pc-badge.adm.rekomendasi { background: #fff; color: var(--g700); border: 1px solid #cfe0d2; }
-.pc-badge.adm.promo { background: var(--red); color: #fff; }
+/* Warna label diatur bebas per nama label (hex, lihat DB.badges()/DB.badgeColor) lewat style inline; ini cuma cadangan bila belum ada warna tersimpan */
+.pc-badge.adm { background: #9e9e9e; color: #fff; }
 /* Detail produk: label di atas foto utama */
 .gallery .main { position: relative; }
 .gallery .main .pc-badge { position: absolute; top: 14px; padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.08); }
@@ -4160,6 +4188,9 @@ body:has(.modal.open) .toasts { top: auto; bottom: 18px; align-items: center; }
 .ks-r { border-top: 1px solid var(--line); font-size: 14px; }
 .ks-r .input { padding: 7px 10px; }
 .rm-head, .rm-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.4fr) 100px 150px 110px 34px; gap: 8px; align-items: center; }
+.rm-sz { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rm-sz-edit { font-size: 11.5px; color: var(--g700); text-decoration: none; white-space: nowrap; }
+.rm-sz-edit:hover { text-decoration: underline; }
 .rm-head { font-size: 12px; font-weight: 700; color: var(--muted); padding: 0 0 6px; margin-top: 6px; }
 .rm-row { margin-bottom: 8px; }
 .rm-row .select, .rm-row .input { padding: 8px 10px; font-size: 13.5px; }
@@ -5129,6 +5160,15 @@ tr.row-dp-late > td:first-child { box-shadow: inset 3px 0 0 #b42318; }
 .who-menu .wm-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s; }
 .who-menu .wm-sw.on { background: var(--g600, #2f6b3f); }
 .who-menu .wm-sw.on::after { transform: translateX(14px); }
+/* Sama seperti .who-menu di atas, dipakai menu akun customer (header situs utama) untuk toggle suara notifikasi */
+.acc-menu .wm-sec { padding: 8px 10px 2px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.acc-menu a.wm-dev { align-items: center; }
+.acc-menu a.wm-dev > span:not(.wm-sw) { flex: 1; min-width: 0; line-height: 1.3; }
+.acc-menu a.wm-dev small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.acc-menu .wm-sw { flex: 0 0 auto; width: 34px; height: 20px; border-radius: 99px; background: #d9dcd5; position: relative; transition: background .15s; }
+.acc-menu .wm-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: transform .15s; }
+.acc-menu .wm-sw.on { background: var(--g600, #2f6b3f); }
+.acc-menu .wm-sw.on::after { transform: translateX(14px); }
 .who-menu .wm-sep { height: 1px; background: var(--line); margin: 4px 0; }
 .topbar .date { white-space: nowrap; flex-shrink: 0; }
 

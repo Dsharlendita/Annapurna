@@ -42,9 +42,11 @@ class PaymentService
 
             // Jangan memundurkan status booking yang sudah disewa/selesai/dibatalkan
             if ($payment->payment_type === 'DP' && in_array($booking->status, ['menunggu_pembayaran', 'menunggu_konfirmasi'], true)) {
+                // Booking dengan opsi Full Payment (lunas di muka, bukan DP 50%): begitu bukti diverifikasi,
+                // pembayaran langsung berstatus "lunas" (bukan "dp_paid") → badge "Sudah Lunas – Tinggal Ambil" di admin.
                 $booking->update([
                     'status' => 'dikonfirmasi',
-                    'payment_status' => 'dp_paid',
+                    'payment_status' => $booking->payment_option === 'full' ? 'lunas' : 'dp_paid',
                     'expired_at' => null,
                 ]);
             } elseif ($payment->payment_type === 'Pelunasan') {

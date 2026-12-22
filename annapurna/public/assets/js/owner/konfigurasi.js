@@ -8,6 +8,7 @@
     ['kategori', 'fa-folder-tree', 'Kategori Barang', 'Kelompok barang di katalog dan form barang.'],
     ['atribut', 'fa-ruler-combined', 'Atribut & Varian', 'Varian yang dipakai barang (otomatis), daftar saran, dan atribut info.'],
     ['status', 'fa-toggle-on', 'Kualitas Barang', 'Pilihan kualitas (Sangat Baik, Baik, …).'],
+    ['label', 'fa-tags', 'Label Produk', 'Label yang ditampilkan di kartu produk (Baru, Premium, …).'],
     ['rental', 'fa-calendar-check', 'Aturan Rental', 'DP, aturan durasi & harga paket, jam batas pengembalian.'],
     ['hero', 'fa-images', 'Gambar Hero', 'Banner bergeser paling atas di beranda: gambar, teks, dan tujuan klik.'],
     ['beranda', 'fa-fire', 'Tampilan Beranda', 'Pratinjau Produk Terlaris & tata cara sewa/beli.'],
@@ -26,7 +27,7 @@
   /* 16 bagian dikelompokkan jadi 5 menu; tiap bagian jadi tab di dalam kelompoknya. Isi & penyimpanan tiap bagian tidak berubah,
      tautan lama ?s=<bagian> tetap berlaku. */
   const GROUPS = [
-    ['barang', 'fa-boxes-stacked', 'Barang', 'Kategori, atribut & varian, kualitas, perawatan & stok.', ['kategori', 'atribut', 'status', 'stok']],
+    ['barang', 'fa-boxes-stacked', 'Barang', 'Kategori, atribut & varian, kualitas, label, perawatan & stok.', ['kategori', 'atribut', 'status', 'label', 'stok']],
     ['sewa', 'fa-calendar-check', 'Sewa & pembayaran', 'Aturan rental, denda, pembatalan & refund, laundry & jasa tenda, keuangan & ongkir.', ['rental', 'denda', 'batal', 'layanan', 'keuangan']],
     ['tampilan', 'fa-display', 'Tampilan & dokumen', 'Gambar hero & beranda, nota & struk, halaman ketentuan.', ['hero', 'beranda', 'nota', 'ketentuan']],
     ['komunikasi', 'fa-comment-dots', 'Komunikasi', 'Template pesan WhatsApp & Asisten Trip (AI).', ['pesan', 'asisten']],
@@ -34,6 +35,11 @@
   ];
   const groupOf = (k) => GROUPS.find((g) => g[4].includes(k)) || GROUPS[0];
   let cur = param('s') && SECTIONS.some((x) => x[0] === param('s')) ? param('s') : 'atribut';
+  /* Halaman penuh (bukan popup): peringatkan bila keluar/kembali saat ada perubahan di bagian konfigurasi yang
+     sedang dibuka belum disimpan. #cfgMain diisi ulang total setiap pindah bagian (lihat go()), jadi satu guard
+     di kontainer ini sudah menjangkau form apa pun yang sedang ditampilkan. */
+  const guard = UI.unsavedGuard($('#cfgMain'));
+  $('#cfgMain').addEventListener('submit', () => guard.markClean());
   const S = () => DB.settings();
   let ntKind = ''; /* tab template struk yang terakhir dibuka (tetap setelah simpan) */
   const TYPE_LABEL = { pilihan: 'Pilihan', teks: 'Teks bebas', angka: 'Angka' };
@@ -60,7 +66,7 @@
     $('#cfgNav').innerHTML = GROUPS.map(([g, ic, t, d, keys]) => `<button class="${g === g0[0] ? 'on' : ''}" data-s="${g === g0[0] ? cur : keys[0]}"><i class="fa-solid ${ic}"></i><span><b>${t}</b><small>${d}</small></span></button>`).join('');
     $('#cfgTabs').innerHTML = g0[4].map((k) => { const sc = SECTIONS.find((x) => x[0] === k); return `<button type="button" role="tab" aria-selected="${k === cur}" class="${k === cur ? 'on' : ''}" data-s="${k}"><i class="fa-solid ${sc[1]}"></i> ${sc[2]}</button>`; }).join('');
   }
-  function go(k) { const mn = $('#cfgMain'); mn.onclick = mn.oninput = mn.onchange = null; cur = k; history.replaceState(null, '', '?s=' + k); nav(); R[k](); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  function go(k) { const mn = $('#cfgMain'); mn.onclick = mn.oninput = mn.onchange = null; cur = k; history.replaceState(null, '', '?s=' + k); nav(); R[k](); guard.markClean(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 
   /* ---------- Alasan & besaran diskon (Kasir, Catat barang keluar/kembali, Detail booking) ---------- */
   function drawDisc() {
@@ -393,6 +399,35 @@
         if (fmt(old) === fmt(clean) && JSON.stringify(old) === JSON.stringify(clean)) { toast('Tidak ada perubahan.'); return; }
         DB.saveConfig('conditions', clean, 'Mengubah daftar status / kondisi barang', [{ field: 'Status barang', from: fmt(old), to: fmt(clean) }]);
         toast('Status barang disimpan.'); R.status();
+      });
+    },
+    /* ---------- Label produk ---------- */
+    label() {
+      const L = DB.badges().map((b) => Object.assign({}, b)); const P = productsRaw();
+      const draw = () => {
+        $('#badgeRows').innerHTML = L.map((b, i) => { const used = P.filter((p) => p.badge === b.name).length; return `<div class="badge-row">
+          <input class="input" data-bn="${i}" value="${esc(b.name)}" ${used ? 'readonly title="Sedang dipakai barang, nama tidak bisa diubah"' : ''}>
+          <input type="color" data-bt="${i}" value="${esc(b.color)}">
+          <span class="pc-badge adm" style="position:static;background:${esc(b.color)};color:${esc(DB.contrastText(b.color))}">${esc(b.name || '…')}</span>
+          <span class="muted" style="font-size:12.5px">${used} barang</span>
+          ${used ? '<span></span>' : `<button type="button" class="btn btn-light btn-xs" data-brm="${i}" title="Keluarkan"><i class="fa-solid fa-xmark"></i></button>`}</div>`; }).join('');
+      };
+      $('#cfgMain').innerHTML = head('Label Produk', 'Label pilihan admin yang tampil di kartu produk (bukan klaim data otomatis, misalnya "Baru" atau "Promo"). Label Terlaris, Hampir habis, dan Rating Tertinggi dihitung otomatis oleh sistem dan tidak ada di daftar ini. Staff juga bisa menambah label baru & mengubah warnanya langsung dari form barang, tidak wajib lewat sini.', '<button class="btn btn-light btn-sm" id="addBadge"><i class="fa-solid fa-plus"></i> Tambah label</button>')
+        + `<div class="panel"><div id="badgeRows" class="cond-list"></div></div>${saveBar('saveBadge')}`;
+      draw();
+      $('#badgeRows').addEventListener('input', (e) => { const t = e.target; if (t.dataset.bn == null) return; const i = +t.dataset.bn; L[i].name = t.value;
+        const pv = t.closest('.badge-row').querySelector('.pc-badge'); if (pv) pv.textContent = t.value || '…'; });
+      $('#badgeRows').addEventListener('change', (e) => { const t = e.target; if (t.dataset.bt == null) return; const i = +t.dataset.bt; L[i].color = t.value; draw(); });
+      $('#badgeRows').addEventListener('click', (e) => { const r = e.target.closest('[data-brm]'); if (r) { L.splice(+r.dataset.brm, 1); draw(); } });
+      $('#addBadge').addEventListener('click', () => { L.push({ name: '', color: '#9e9e9e' }); draw(); const ins = $$('[data-bn]'); ins[ins.length - 1].focus(); });
+      $('#saveBadge').addEventListener('click', () => {
+        const clean = L.map((b) => Object.assign({}, b, { name: b.name.trim() })).filter((b) => b.name);
+        if (new Set(clean.map((b) => b.name.toLowerCase())).size !== clean.length) { toast('Ada nama label yang sama.', 'err'); return; }
+        const old = DB.badges();
+        const fmt = (l) => l.map((b) => `${b.name} (${b.color})`).join(', ');
+        if (fmt(old) === fmt(clean)) { toast('Tidak ada perubahan.'); return; }
+        DB.saveConfig('badges', clean, 'Mengubah daftar label produk', [{ field: 'Label produk', from: fmt(old), to: fmt(clean) }]);
+        toast('Label produk disimpan.'); R.label();
       });
     },
     /* ---------- Sesi staff: logout otomatis ---------- */
@@ -873,7 +908,7 @@
 
   function catForm(c) {
     const isNew = !c; c = c || { id: '', name: '', img: 'assets/img/categories/tenda.jpg', active: true }; let img = c.img;
-    const m = modal({ title: isNew ? 'Tambah kategori' : 'Edit kategori', body: `<form id="cf" novalidate>
+    const m = modal({ guard: true, title: isNew ? 'Tambah kategori' : 'Edit kategori', body: `<form id="cf" novalidate>
       <div class="field"><label>Nama kategori</label><input class="input" name="cname" value="${esc(c.name)}" placeholder="Contoh: Peralatan Hiking"></div>
       <div class="field"><label>Gambar kategori</label><div style="display:flex;gap:12px;align-items:center"><img id="cPrev" src="${asset(img)}" style="width:72px;height:72px;object-fit:cover;border-radius:10px"><label class="btn btn-light btn-sm" style="cursor:pointer"><i class="fa-solid fa-upload"></i> Ganti gambar<input type="file" accept="image/*" id="cImg" hidden></label></div></div>
       <p class="muted" style="font-size:12.5px">Atribut untuk kategori ini diatur di bagian <b>Atribut Barang</b>.</p></form>`,
@@ -948,7 +983,7 @@
     DB.audit({ type: 'barang', action: `Mengganti nama jenis varian "${g.name}" → "${to}" di ${g.prods.length} barang`, changes: [{ field: 'Jenis varian', from: g.name, to }] });
   }
   function vgNew() {
-    const m = modal({ title: 'Tambah jenis varian', body: `<p class="muted" style="margin:0 0 10px;font-size:13px">Jenis varian baru jadi <b>daftar saran</b> di form barang (tombol isi cepat). Varian juga bisa langsung diketik di form barang tanpa lewat sini.</p>
+    const m = modal({ guard: true, title: 'Tambah jenis varian', body: `<p class="muted" style="margin:0 0 10px;font-size:13px">Jenis varian baru jadi <b>daftar saran</b> di form barang (tombol isi cepat). Varian juga bisa langsung diketik di form barang tanpa lewat sini.</p>
       <div class="field"><label>Nama jenis varian</label><input class="input" id="vgN" placeholder="Contoh: Warna, Ukuran pakaian, Model" maxlength="30"></div>
       <div class="field"><label>Pilihan <span class="opt">(pisahkan dengan koma)</span></label><input class="input" id="vgV" placeholder="Contoh: Hitam, Navy, Hijau Army"></div>`,
       foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="vgOk"><i class="fa-solid fa-floppy-disk"></i> Simpan</button>' });
@@ -963,7 +998,7 @@
   function vgDetail(key) {
     const g = variantGroups().find((x) => x.key === key); if (!g) { R.atribut(); return; }
     const sugSet = new Set((g.attr ? g.attr.values : []).map(vNorm));
-    const m = modal({ title: `Varian · ${esc(g.name)}`, size: 'lg', body: `
+    const m = modal({ guard: true, title: `Varian · ${esc(g.name)}`, size: 'lg', body: `
       <div class="vg-head"><div><small class="muted">Nama jenis varian</small><div class="vg-name"><b>${esc(g.name)}</b><button type="button" class="btn btn-light btn-xs" id="vgRen"><i class="fa-solid fa-pen"></i> Ubah nama</button></div></div>
         <div class="vg-stats"><span><b>${g.values.length}</b> pilihan</span><span><b>${g.prods.length}</b> barang</span><span><b>${g.cats.length}</b> kategori</span></div></div>
       <h4 class="cfg-sub">Pilihan</h4>
@@ -984,7 +1019,7 @@
       ${!g.prods.length && g.attr ? `<div style="margin-top:14px"><button class="btn btn-light btn-sm" id="vgDel" style="color:#b42318"><i class="fa-solid fa-trash-can"></i> Hapus jenis varian ini</button></div>` : ''}`,
       foot: '<button class="btn btn-light" data-close>Tutup</button>' });
     const reopen = () => { m.close(); setTimeout(() => { R.atribut(); vgDetail(variantGroups().some((x) => x.key === key) ? key : vNorm(g.name)); }, 240); };
-    const ask = (title, value) => new Promise((res) => { const q = modal({ title, body: `<div class="field"><input class="input" id="askV" value="${esc(value)}" maxlength="30"></div>`, foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="askOk">Simpan</button>' });
+    const ask = (title, value) => new Promise((res) => { const q = modal({ guard: true, title, body: `<div class="field"><input class="input" id="askV" value="${esc(value)}" maxlength="30"></div>`, foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="askOk">Simpan</button>' });
       const done = () => { const v = q.$('#askV').value.trim().replace(/\s+/g, ' ').replace(/\//g, '-'); q.close(); res(v); };
       q.$('#askOk').addEventListener('click', done); q.$('#askV').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(); } }); q.el.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) res(null); }); setTimeout(() => q.$('#askV').select(), 50); });
     m.$('#vgRen').addEventListener('click', async () => { const to = await ask(`Ubah nama jenis varian "${g.name}"`, g.name); if (!to || to === g.name) return; if (to.length < 2) { toast('Nama terlalu pendek.', 'err'); return; }
@@ -1017,7 +1052,7 @@
        "Wajib diisi staff" mengikuti jawaban nomor 3 (stok terpisah → wajib). */
     const legacy = !isNew && a.type && a.type !== 'pilihan';
     const allCats = !(a.cats || []).length;
-    const m = modal({ title: isNew ? 'Tambah atribut info' : `Edit atribut · ${esc(a.name)}`, size: 'lg', body: `<form id="af" novalidate class="af-steps">
+    const m = modal({ guard: true, title: isNew ? 'Tambah atribut info' : `Edit atribut · ${esc(a.name)}`, size: 'lg', body: `<form id="af" novalidate class="af-steps">
       <div class="af-q"><div class="af-b"><b>1. Nama atribut & pilihannya</b>
         <div class="field"><input class="input" name="aname" value="${esc(a.name)}" placeholder="Contoh: Ukuran sepatu"></div>
         ${legacy ? `<p class="muted" style="font-size:12.5px">Atribut ini bertipe <b>${esc(TYPE_LABEL[a.type] || a.type)}</b> (diisi bebas per barang) dan tetap berlaku seperti sebelumnya.</p>` : `<div class="field" id="valF"><div class="tag-input" id="tags"></div><input class="input" id="tagIn" placeholder="Ketik pilihan lalu tekan Enter, contoh: 39, 40, 41"><span class="hint">Pilihan yang sudah dipakai barang tidak bisa dihapus.</span></div>`}
@@ -1069,7 +1104,7 @@
 
   function sopForm(x) {
     const isNew = !x; x = x || { id: '', title: '', body: '', context: 'umum', pinned: false, active: true };
-    const m = modal({ title: isNew ? 'Tambah SOP / peraturan' : 'Edit SOP', size: 'lg', body: `<form id="sf" novalidate>
+    const m = modal({ guard: true, title: isNew ? 'Tambah SOP / peraturan' : 'Edit SOP', size: 'lg', body: `<form id="sf" novalidate>
       <div class="field"><label>Judul</label><input class="input" name="stitle" value="${esc(x.title)}" placeholder="Contoh: Peraturan Barang Keluar"></div>
       <div class="grid-2"><div class="field"><label>Berlaku saat</label><select class="select" name="sctx">${Object.entries(CTX).map(([k, l]) => `<option value="${k}" ${x.context === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="hint">SOP otomatis ditampilkan di form yang sesuai.</span></div>
       <div class="field"><label>&nbsp;</label><label class="chk-line" style="margin-top:8px"><input type="checkbox" name="spin" ${x.pinned ? 'checked' : ''}> Sematkan di dashboard staff</label></div></div>

@@ -61,7 +61,7 @@
       ${pending.map((o, i) => `<div style="padding:10px 0;${i < pending.length - 1 ? 'border-bottom:1px dashed var(--line)' : ''}">
         <div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong>${NO(o)}</strong>${pill(o._t === 'rent' ? 'rental' : 'sale', o.status)}</div>
         <small class="muted">${o._t === 'rent' ? `Sewa ${D.fmtRange(o.start, o.end)} · ${o.items.length} item` : `Pembelian · ${o.items.length} item`}</small>
-        <div class="kv" style="padding-bottom:0"><span>${o._t === 'rent' ? `DP ${st.dpPercent}% dari ${rupiah(o.total)}` : 'Total belanja'}</span><span>${rupiah(due(o))}</span></div>
+        <div class="kv" style="padding-bottom:0"><span>${o._t === 'rent' ? (o.paymentOption === 'full' ? 'Lunas (Full Payment)' : `DP ${st.dpPercent}% dari ${rupiah(o.total)}`) : 'Total belanja'}</span><span>${rupiah(due(o))}</span></div>
       </div>`).join('')}
       <div class="kv total"><span>Total dibayar</span><span>${rupiah(total)}</span></div>
     </aside>
@@ -75,6 +75,16 @@
     $$('#destTabs [data-dest]').forEach((x) => x.classList.toggle('on', x === t));
     $('#destBox').innerHTML = destHtml(dest);
   });
+  /* Jaga-jaga: kalau gambar QRIS (settings.qrisImg atau default) ternyata gagal dimuat (file hilang / rusak),
+     opsi QRIS disembunyikan otomatis supaya halaman pembayaran tidak menampilkan gambar rusak/kosong ke customer. */
+  root.addEventListener('error', (e) => {
+    if (!e.target || !e.target.classList || !e.target.classList.contains('qris-img')) return;
+    const btn = $('#destTabs [data-dest="QRIS"]'); if (btn) btn.remove();
+    if (dest.key === 'QRIS') {
+      const fallback = DEST.find((d) => d.bank);
+      if (fallback) { dest = fallback; $$('#destTabs [data-dest]').forEach((x) => x.classList.toggle('on', x.dataset.dest === dest.key)); $('#destBox').innerHTML = destHtml(dest); }
+    }
+  }, true);
 
   let proof = null;
   const handle = async (file) => {

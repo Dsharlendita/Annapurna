@@ -21,6 +21,7 @@
     ...Object.entries(p.attrs || {}).map(([k, v]) => [(DB.attributes(true).find((a) => a.id === k) || { name: '' }).name, v]).filter(([k]) => k),
     ['Status', DB.condRentable(p.cond) ? '' : `${p.cond} — sementara tidak bisa disewa`], ['Kelengkapan', p.includes], ['Minimal sewa', p.rent && p.minDays > 1 ? `${p.minDays} malam` : ''],
     ['Jaminan', p.deposit ? rupiah(p.deposit) + ' (dikembalikan saat barang kembali)' : ''],
+    ...(p.specsExtra || []).map((x) => [x.label, x.value]),
   ].filter(([, v]) => v).map(([k, v]) => [k, esc(v)]);
   const alts = p.brand ? DB.products().filter((x) => x.id !== p.id && x.cat === p.cat && x.brand && x.brand !== p.brand && (p.rent ? x.rent : x.price)).slice(0, 4) : [];
   const stx = DB.settings();
@@ -51,7 +52,7 @@
           <div class="main pg" id="pg" ${slides.length > 1 ? 'tabindex="0" aria-roledescription="carousel" aria-label="Foto barang, geser untuk melihat foto lain"' : ''}>
             <div class="pg-track" id="pgTrack">${slides.map((g, i) => `<div class="pg-slide" aria-hidden="${i ? 'true' : 'false'}"><img ${i ? 'loading="lazy" decoding="async"' : 'id="mainImg" fetchpriority="high"'} src="${asset(g)}" alt="${esc(p.name)}${i ? ' · foto ' + (i + 1) : ''}" draggable="false"></div>`).join('')}</div>
             ${slides.length > 1 ? `<button type="button" class="pg-nav prev" id="pgPrev" aria-label="Foto sebelumnya"><i class="fa-solid fa-chevron-left"></i></button><button type="button" class="pg-nav next" id="pgNext" aria-label="Foto berikutnya"><i class="fa-solid fa-chevron-right"></i></button>
-            <span class="pg-count" id="pgCount">1/${slides.length}</span><div class="pg-dots" id="pgDots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}${(() => { const ab = DB.autoBadge(p, mode === 'buy' ? 'buy' : 'rent'); const ic = { terlaris: 'fa-fire', hampir: 'fa-hourglass-half', rating: 'fa-star', penuh: 'fa-ban' }; return ab ? `<span class="pc-badge auto ${ab.key} pd-badge-l" title="${esc(ab.title)}"><i class="fa-solid ${ic[ab.key]}"></i> ${ab.label}</span>` : ''; })()}${p.badge ? `<span class="pc-badge adm ${String(p.badge).toLowerCase()} pd-badge-r">${esc(p.badge)}</span>` : ''}</div>
+            <span class="pg-count" id="pgCount">1/${slides.length}</span><div class="pg-dots" id="pgDots">${slides.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>` : ''}${(() => { const ab = DB.autoBadge(p, mode === 'buy' ? 'buy' : 'rent'); const ic = { terlaris: 'fa-fire', hampir: 'fa-hourglass-half', rating: 'fa-star', penuh: 'fa-ban' }; return ab ? `<span class="pc-badge auto ${ab.key} pd-badge-l" title="${esc(ab.title)}"><i class="fa-solid ${ic[ab.key]}"></i> ${ab.label}</span>` : ''; })()}${p.badge ? `<span class="pc-badge adm pd-badge-r" style="background:${DB.badgeColor(p.badge)};color:${DB.contrastText(DB.badgeColor(p.badge))}">${esc(p.badge)}</span>` : ''}</div>
           <div class="thumbs" ${slides.length > 1 ? '' : 'hidden'}>${slides.map((g, i) => `<button class="${i === 0 ? 'active' : ''}" data-img="${asset(g)}" data-i="${i}" aria-label="Foto ${i + 1}"><img loading="lazy" decoding="async" src="${asset(g)}" alt=""></button>`).join('')}</div>
         </div>
         <div class="calendar" id="calBox"></div>

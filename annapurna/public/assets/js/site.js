@@ -12,6 +12,47 @@
   };
   window.MTN = MTN;
 
+  /* ---------- Suara notifikasi untuk customer ----------
+     Sama seperti suara "pesanan baru" di panel Admin (lihat admin.js), tapi lebih sederhana: satu nada
+     "ding" singkat, dibunyikan tiap ada notifikasi BARU (mis. DP diverifikasi, booking dikonfirmasi/
+     dibatalkan) yang terdeteksi lewat sinkronisasi berkala (denyut) di startMyPulse() di bawah.
+     Nyala/mati per perangkat (localStorage), lewat menu akun → "Suara notifikasi". Browser baru
+     mengizinkan suara setelah halaman disentuh/diklik sekali (kebijakan browser). */
+  const CS_SND_KEY = 'ann-cust-sound';
+  const csSndOn = () => { try { return localStorage.getItem(CS_SND_KEY) !== '0'; } catch (e) { return true; } };
+  let csActx = null;
+  function csAudioCtx() {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    if (!csActx) { try { csActx = new C(); } catch (e) { return null; } }
+    if (csActx.state === 'suspended') csActx.resume().catch(() => {});
+    return csActx;
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { if (csSndOn()) csAudioCtx(); }, { capture: true, passive: true }));
+  function csChime() {
+    const c = csAudioCtx(); if (!c || c.state !== 'running') return;
+    const t0 = c.currentTime + 0.03;
+    const master = c.createGain(); master.gain.value = 0.7; master.connect(c.destination);
+    [[1318.5, 0], [1568, 0.12]].forEach(([f, d]) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(master);
+      const at = t0 + d;
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.5, at + 0.015); g.gain.exponentialRampToValueAtTime(0.001, at + 0.35);
+      o.start(at); o.stop(at + 0.4);
+    });
+  }
+  function csSndBtnState() {
+    const on = csSndOn();
+    const st = $('#csSndSt'), ic = $('#csSndIc'), sw = $('#csSndSw');
+    if (st) st.textContent = on ? 'Nyala' : 'Mati di perangkat ini';
+    if (ic) ic.className = `fa-solid ${on ? 'fa-volume-high' : 'fa-volume-xmark'}`;
+    if (sw) sw.classList.toggle('on', on);
+  }
+  function csToggleSound() { try { localStorage.setItem(CS_SND_KEY, csSndOn() ? '0' : '1'); } catch (e) { /* abaikan */ } if (csSndOn()) csAudioCtx(); csSndBtnState(); }
+  /* Dipanggil LANGSUNG oleh halaman lain (mis. checkout.js) untuk aksi instan milik customer sendiri
+     ("pesanan diterima"), beda dari csChime di atas yang baru bunyi lewat sinkronisasi berkala (denyut). */
+  window.UI && (window.UI.custChime = () => { if (csSndOn()) csChime(); });
+
   const LINKS = [
     { href: './', label: 'Beranda', key: 'home', icon: 'fa-house' },
     { href: 'katalog', label: 'Sewa Alat', key: 'katalog', icon: 'fa-campground' },
@@ -44,12 +85,15 @@
           </div>
           <div class="dropdown" id="userDd">
             <button class="user-chip" data-dd aria-label="Menu akun"><span class="av">${esc(initials)}</span><span class="nm">${esc(s.name.split(' ')[0])}</span><i class="fa-solid fa-chevron-down" style="font-size:10px"></i></button>
-            <div class="dropdown-menu">
+            <div class="dropdown-menu acc-menu">
               <div class="dropdown-head"><strong>${esc(s.name)}</strong><small>${esc(s.email)}</small></div><hr>
               ${DB.isStaff(s) ? `<a href="${url(DB.panelHome(s))}"><i class="fa-solid ${s.role === 'owner' ? 'fa-crown' : 'fa-gauge'}"></i> ${s.role === 'owner' ? 'Panel Owner' : 'Panel Admin'}</a>` : ''}
               <a href="${url('pesanan')}"><i class="fa-solid fa-receipt"></i> Pesanan Saya</a><a href="#" id="allNotif"><i class="fa-regular fa-bell"></i> Semua notifikasi</a>
               <a href="${url('pesanan?tab=riwayat')}"><i class="fa-solid fa-clock-rotate-left"></i> Riwayat Rental</a>
               <a href="${url('profil')}"><i class="fa-regular fa-user"></i> Profil & Alamat</a><hr>
+              <div class="wm-sec">Perangkat ini</div>
+              <a href="#" class="wm-dev" id="csSnd"><i class="fa-solid fa-volume-high" id="csSndIc"></i><span>Suara notifikasi<small id="csSndSt"></small></span><span class="wm-sw" id="csSndSw" aria-hidden="true"></span></a>
+              <hr>
               <button class="item" id="logoutBtn"><i class="fa-solid fa-arrow-right-from-bracket"></i> Keluar</button>
             </div>
           </div>` : `<a class="btn btn-primary btn-sm btn-auth" href="${url('masuk')}">Masuk / Daftar</a>`}
@@ -102,6 +146,8 @@
     $('#logoutBtn2') && $('#logoutBtn2').addEventListener('click', logout);
     if ($('#nxBox')) UI.notifMenu($('#nxBox'), s.email, renderHeader);
     $('#allNotif') && $('#allNotif').addEventListener('click', (e) => { e.preventDefault(); UI.notifCenter(s.email, () => {}); });
+    $('#csSnd') && $('#csSnd').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); csToggleSound(); });
+    csSndBtnState();
     $('#tripChip') && $('#tripChip').addEventListener('click', () => UI.tripModal(() => location.reload()));
     $('#tripClear') && $('#tripClear').addEventListener('click', (e) => { e.stopPropagation(); DB.setTrip(null); UI.toast('Tanggal sewa dihapus.'); setTimeout(() => location.reload(), 500); });
     /* Setelah pesanan dibuat, tanggal sewa direset: beri tahu sekali supaya customer tidak bingung */
@@ -214,6 +260,7 @@
         if (!sig) return;
         if (sig0 === null) { sig0 = sig; return; }          /* pertama kali: data halaman ini sudah termuat */
         if (sig === sig0 || document.querySelector('.modal')) return;
+        const unreadBefore = DB.notifications(s.email).filter((n) => !n.read).length;
         const o = await Api.get('api/pesanan', { redirectOn401: false });
         if (o && o.ok && o.data && Array.isArray(o.data.bookings)) {
           DB.mergeServer('bookings', o.data.bookings, { prune: own });
@@ -223,6 +270,9 @@
         if (a && a.ok && a.raw) DB.applyServer(a.raw);
         sig0 = sig;
         renderHeader();
+        /* Bunyi notifikasi hanya kalau jumlah belum-dibaca benar-benar bertambah (ada notifikasi baru beneran),
+           bukan tiap kali ada perubahan data apa pun (mis. staf isi ongkir), supaya tidak bising. */
+        if (csSndOn() && DB.notifications(s.email).filter((n) => !n.read).length > unreadBefore) csChime();
         document.dispatchEvent(new CustomEvent('ann:orders', { detail: { customer: true } }));
       } catch (e) { /* jaringan putus: coba lagi di putaran berikut */ } finally { busy = false; }
     };

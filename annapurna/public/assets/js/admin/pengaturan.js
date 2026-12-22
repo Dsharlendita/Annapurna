@@ -6,6 +6,8 @@
   Admin.init('pengaturan', owner ? 'Pengaturan' : 'Profil Saya');
   let S;
   const F = $('#sf'), E = F.elements;
+  /* Form halaman penuh: peringatkan bila keluar/kembali saat ada perubahan belum disimpan (Profil Toko & Rekening). */
+  const guard = UI.unsavedGuard(F, { saveSelector: '[type=submit]' });
   const FIELDS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'address'];
   /* Media sosial: daftar bebas (+ Tambah medsos). instagram & tiktok tetap diisi dari daftar ini untuk bagian lama yang masih membacanya. */
   const SOC = DB.SOC;
@@ -15,13 +17,45 @@
   const readSoc = () => $$('#socList .soc-row').map((r) => ({ type: r.querySelector('[data-k=type]').value, handle: r.querySelector('[data-k=handle]').value.trim() })).filter((x, i, a) => x.handle && a.findIndex((y) => y.type === x.type && y.handle.toLowerCase() === x.handle.toLowerCase()) === i); /* baris kembar digabung */
   const lineRow = (v) => `<div class="row"><textarea class="textarea" rows="2">${esc(v)}</textarea><button type="button" class="btn btn-danger btn-xs" data-rmline aria-label="Hapus"><i class="fa-regular fa-trash-can"></i></button></div>`;
   const bankRow = (b) => `<div class="bank-row"><input class="input" placeholder="Bank" value="${esc(b.bank)}" data-k="bank"><input class="input" placeholder="No. rekening" value="${esc(b.number)}" data-k="number"><input class="input" placeholder="Atas nama" value="${esc(b.holder)}" data-k="holder"><button type="button" class="btn btn-danger btn-xs" data-rmbank aria-label="Hapus"><i class="fa-regular fa-trash-can"></i></button></div>`;
+  /* QRIS Toko: disimpan sebagai path gambar (storage/qris/...) di settings.qrisImg, diperlakukan seperti data
+     pembayaran (nomor rekening), bukan foto produk — tanpa crop paksa jadi persegi (QRIS bank biasanya potret
+     dengan logo & nama merchant). Baru berlaku setelah "Simpan pengaturan" ditekan (Batalkan perubahan membatalkan). */
+  let qrisImg = '', qrisUpload = null;
+  function renderQris() {
+    $('#qrisBody').innerHTML = qrisImg
+      ? `<div class="qris-prev" style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap">
+          <img src="${asset(qrisImg)}" alt="QRIS Toko" style="width:160px;max-width:100%;border:1px solid var(--line,#ddd);border-radius:8px;background:#fff">
+          <div style="display:flex;gap:8px;flex-direction:column">
+            <button type="button" class="btn btn-light btn-sm" id="qrisChange"><i class="fa-solid fa-rotate"></i> Upload / Ganti QR</button>
+            <button type="button" class="btn btn-danger btn-sm" id="qrisRemove"><i class="fa-regular fa-trash-can"></i> Hapus</button>
+          </div></div>`
+      : `<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+          <div class="muted" style="font-size:12.5px;max-width:34ch">Belum ada QR QRIS toko. Pelanggan yang membayar lewat QRIS tidak akan melihat opsi ini sampai diunggah.</div>
+          <button type="button" class="btn btn-light btn-sm" id="qrisChange"><i class="fa-solid fa-upload"></i> Upload / Ganti QR</button>
+        </div>`;
+    const ch = $('#qrisChange'); if (ch) ch.addEventListener('click', () => $('#qrisFile').click());
+    const rm = $('#qrisRemove'); if (rm) rm.addEventListener('click', () => { qrisImg = ''; qrisUpload = null; renderQris(); });
+  }
+  $('#qrisFile').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { toast('Format QR harus JPG, PNG, atau WEBP.', 'err'); return; }
+    if (f.size > 5 * 1024 * 1024) { toast('Ukuran file QR maksimal 5 MB.', 'err'); return; }
+    // Hanya diperkecil & dikompres (menjaga rasio asli), TIDAK dipotong persegi seperti foto produk.
+    const dataUrl = await fileToDataURL(f, 1000);
+    qrisImg = dataUrl; renderQris();
+    const mine = dataUrl;
+    qrisUpload = UI.uploadImage(dataUrl, 'qris').then((path) => { if (qrisImg === mine && path && path !== dataUrl) { qrisImg = path; renderQris(); } return path; });
+  });
   async function load() {
     const res = await Api.try('GET', 'api/admin/pengaturan', null, () => DB.settings());
     S = (res && res.data) || DB.settings();
     FIELDS.forEach((k) => (E[k].value = S[k] || ''));
     $('#banks').innerHTML = (S.banks || []).map(bankRow).join('');
+    qrisImg = S.qrisImg || ''; qrisUpload = null; renderQris();
     const soc = Array.isArray(S.socials) ? S.socials : DB.socials(S).map((x) => ({ type: x.type, handle: x.handle }));
     $('#socList').innerHTML = soc.map(socRow).join('');
+    guard.markClean();
   }
   function show(t) {
     $$('#tabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === t));
@@ -48,8 +82,9 @@
     const banks = $$('.bank-row').map((r) => ({ bank: r.querySelector('[data-k=bank]').value.trim(), number: r.querySelector('[data-k=number]').value.trim(), holder: r.querySelector('[data-k=holder]').value.trim() })).filter((b) => b.bank && b.number);
     if (!banks.length) { show('bayar'); toast('Isi minimal satu rekening yang lengkap.', 'err'); return; }
     const lines = (id) => $$(`#${id} textarea`).map((t) => t.value.trim()).filter(Boolean);
+    if (qrisUpload) { const btn0 = F.querySelector('[type="submit"]'); btn0.disabled = true; await qrisUpload.catch(() => {}); btn0.disabled = false; }
     /* Server hanya mengirim 8 kolom profil toko: gabungkan dengan pengaturan lengkap supaya ketentuan, kebijakan, dll. tidak hilang */
-    const next = Object.assign({}, DB.settings(), S, { banks });
+    const next = Object.assign({}, DB.settings(), S, { banks, qrisImg });
     FIELDS.forEach((k) => (next[k] = E[k].value.trim()));
     next.socials = readSoc();
     const first = (t) => (next.socials.find((x) => x.type === t) || {}).handle || '';

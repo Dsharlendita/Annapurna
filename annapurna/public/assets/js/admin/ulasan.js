@@ -71,7 +71,7 @@
       toast(r.visible ? 'Ulasan ditampilkan kembali.' : 'Ulasan disembunyikan.');
     }
     if (t.dataset.reply) {
-      const m = modal({ title: `Balas ulasan ${esc(r.name)}`, body: `<blockquote class="rv-quote">${UI.stars(r.rating, false)}<p>${esc(r.text)}</p></blockquote>
+      const m = modal({ guard: true, title: `Balas ulasan ${esc(r.name)}`, body: `<blockquote class="rv-quote">${UI.stars(r.rating, false)}<p>${esc(r.text)}</p></blockquote>
         <div class="field"><label>Balasan toko</label><textarea class="textarea" id="rpText" rows="3" maxlength="300" placeholder="Terima kasih atas ulasannya…">${esc(r.reply || '')}</textarea><span class="hint"><span id="rpCnt">0</span>/300</span></div>
         <div class="notice green"><i class="fa-solid fa-globe"></i><div>Balasan bersifat <strong>publik</strong>: tampil di bawah ulasan pada halaman produk${r.featured ? ' dan di testimoni beranda' : ''}. ${esc(r.name)} akan menerima notifikasi.</div></div>`,
         foot: `<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="rpSave">Simpan balasan</button>` });

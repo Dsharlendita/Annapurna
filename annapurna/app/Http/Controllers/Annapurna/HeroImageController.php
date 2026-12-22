@@ -23,7 +23,15 @@ class HeroImageController extends Controller
 
     public function storeProduct(Request $request): JsonResponse
     {
-        return $this->save((string) $request->input('img', ''), 'products', 200, 200);
+        // 'dir' dari frontend dibatasi ke daftar folder yang dikenal supaya tidak bisa dipakai menulis ke folder sembarang.
+        // 'qris': QR pembayaran toko (Konfigurasi → Rekening Pembayaran) — data pembayaran, bukan foto produk,
+        // jadi dipisah foldernya dan tanpa batas ukuran minimum persegi seperti foto barang.
+        $dir = (string) $request->input('dir', 'products');
+        $known = ['products' => [200, 200], 'qris' => [80, 80]];
+        [$minW, $minH] = $known[$dir] ?? $known['products'];
+        $dir = array_key_exists($dir, $known) ? $dir : 'products';
+
+        return $this->save((string) $request->input('img', ''), $dir, $minW, $minH);
     }
 
     private function save(string $img, string $dir, int $minW, int $minH): JsonResponse

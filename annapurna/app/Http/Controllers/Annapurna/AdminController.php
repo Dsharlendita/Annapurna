@@ -48,6 +48,7 @@ class AdminController extends Controller
             'banks'     => Setting::get('banks', [
                 ['bank' => 'BCA', 'number' => '1234567890', 'holder' => 'Annapurna Adventure']
             ]),
+            'qrisImg'   => Setting::get('qris_img', ''),
         ];
 
         return response()->json([
@@ -78,6 +79,7 @@ class AdminController extends Controller
             'banks.*.bank'   => ['required', 'string'],
             'banks.*.number' => ['required', 'string'],
             'banks.*.holder' => ['required', 'string'],
+            'qrisImg'   => ['nullable', 'string'],
         ], [
             'storeName.required' => 'Nama toko wajib diisi.',
             'whatsapp.regex'     => 'Format WhatsApp harus diawali 62 (contoh: 6281234567890).',
@@ -102,12 +104,25 @@ class AdminController extends Controller
         Setting::set('address', $validated['address'] ?? '');
         Setting::set('banks', $validated['banks']);
 
+        // QRIS Toko: dicatat terpisah ke Histori Sistem bila memang berubah (ditambah/diganti/dihapus),
+        // supaya histori jelas menyebut perubahan QRIS, bukan cuma "memperbarui pengaturan" yang umum.
+        $oldQris = Setting::get('qris_img', '');
+        $newQris = $validated['qrisImg'] ?? '';
+        Setting::set('qris_img', $newQris);
+
         // Catat ke Audit Trail SHA-256
         Audit::log(
             'pengaturan',
             'Memperbarui profil toko dan rekening pembayaran',
             Auth::user()
         );
+        if ($oldQris !== $newQris) {
+            Audit::log(
+                'pengaturan',
+                $newQris ? 'Mengubah QRIS toko' : 'Menghapus QRIS toko',
+                Auth::user()
+            );
+        }
 
         return response()->json([
             'ok' => true,

@@ -32,6 +32,12 @@
       <h4 style="font-size:14px;margin:6px 0 10px">Rekening pembayaran</h4>
       <div id="banks"></div>
       <button type="button" class="btn btn-light btn-sm" id="addBank"><i class="fa-solid fa-plus"></i> Tambah rekening</button>
+      <div class="card" id="qrisCard" style="margin-top:18px;padding:16px">
+        <h4 style="font-size:14px;margin:0 0 4px">QRIS Toko</h4>
+        <p class="muted" style="font-size:12.5px;margin:0 0 12px">QR pembayaran QRIS toko, sama seperti nomor rekening bank — tampil di halaman pembayaran customer, nota, dan pesan WhatsApp.</p>
+        <div id="qrisBody"></div>
+        <input type="file" id="qrisFile" accept="image/jpeg,image/png,image/webp" hidden>
+      </div>
     </section>
     <div class="no-print" id="saveBar" style="margin-top:16px;display:flex;gap:8px">
       <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Simpan pengaturan</button>

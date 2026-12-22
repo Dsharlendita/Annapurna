@@ -11,6 +11,15 @@
   const buyTotal = buy.reduce((s, i) => s + Cart.lineTotal(i), 0);
   const dp = Math.round(rentTotal * st.dpPercent / 100);
   const earliest = rent.map((r) => r.start).sort()[0];
+
+  /* ---------- Opsi pembayaran: DP {dpPercent}% atau Lunas (Full Payment) ----------
+     Aturan bisnis (berdasarkan jarak tanggal ambil ke tanggal booking dibuat, hari ini):
+       H-2 atau lebih (>= 2 hari lagi) : boleh pilih DP atau Lunas.
+       H-1 (1 hari lagi) / H (hari ini): WAJIB Lunas, opsi DP disembunyikan.
+     Divalidasi ulang di server (lihat ApiController::storeBooking) supaya tidak bisa dimanipulasi dari browser. */
+  const mustFullPay = (startIso) => D.diffDays(D.today(), startIso) < 2;
+  const anyMustFull = rent.some((it) => mustFullPay(it.start));
+  let payOpt = anyMustFull ? 'full' : 'dp';
   const depOf = (it) => { if (it.kind === 'package') { const pk = DB.pkg(it.refId); return pk ? pk.items.reduce((a, x) => a + ((DB.product(x.productId) || {}).deposit || 0) * x.qty, 0) * it.qty : 0; } return ((DB.product(it.refId) || {}).deposit || 0) * it.qty; };
   const depositTotal = rent.reduce((a, it) => a + depOf(it), 0);
 
@@ -43,8 +52,9 @@
   const promoCalc = () => (promo ? DB.checkPromo(promo, { rent: rentTotal, buy: buyTotal, starts: rent.map((r) => r.start) }) : null);
   function drawSum() {
     const pr = promoCalc(); const dr = pr && pr.ok ? pr.rent : 0, db = pr && pr.ok ? pr.buy : 0;
-    const dpNow = Math.round((rentTotal - dr) * st.dpPercent / 100);
-    $('#coSum').innerHTML = `${rent.length && buy.length ? '<div class="sum-h"><i class="fa-solid fa-campground"></i> Sewa</div>' : ''}${rent.length ? `<div class="kv"><span>Total sewa</span><span>${rupiah(rentTotal)}</span></div>${dr ? `<div class="kv"><span>Diskon sewa (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(dr)}</span></div>` : ''}<div class="kv hl"><span>DP ${st.dpPercent}%</span><span>${rupiah(dpNow)}</span></div>` : ''}
+    const full = payOpt === 'full';
+    const dpNow = full ? Math.max(0, rentTotal - dr) : Math.round((rentTotal - dr) * st.dpPercent / 100);
+    $('#coSum').innerHTML = `${rent.length && buy.length ? '<div class="sum-h"><i class="fa-solid fa-campground"></i> Sewa</div>' : ''}${rent.length ? `<div class="kv"><span>Total sewa</span><span>${rupiah(rentTotal)}</span></div>${dr ? `<div class="kv"><span>Diskon sewa (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(dr)}</span></div>` : ''}<div class="kv hl"><span>${full ? 'Lunas (Full Payment)' : `DP ${st.dpPercent}%`}</span><span>${rupiah(dpNow)}</span></div>` : ''}
       ${rent.length && buy.length ? '<div class="sum-h" style="margin-top:8px"><i class="fa-solid fa-bag-shopping"></i> Beli</div>' : ''}${buy.length ? `<div class="kv"><span>Total belanja${rent.length ? ' <small class="muted">(bayar penuh)</small>' : ''}</span><span>${rupiah(buyTotal)}</span></div>${db ? `<div class="kv"><span>Diskon belanja (${esc(pr.promo.code)})</span><span style="color:var(--g700)">− ${rupiah(db)}</span></div>` : ''}` : ''}
       ${SV.mode !== 'ambil' ? `<div class="kv svc-kv"><span>${Svc.isTent(SV.mode) ? `${Svc.spec(SV.mode).short} ${SV.tents} tenda + ${Svc.spec(SV.mode).ongkir}` : 'Ongkir antar'}</span><span>${Svc.isTent(SV.mode) ? rupiah(svcFee()) + ' + ongkir' : 'sesuai jarak'}<small>dibayar ke admin, tidak masuk DP</small></span></div>` : ''}
       ${buy.length && SB.pick === 'antar' ? `<div class="kv svc-kv"><span>Ongkir antar barang beli</span><span>sesuai jarak<small>hubungi admin, dibayar ke admin, tidak masuk total belanja</small></span></div>` : ''}
@@ -77,6 +87,14 @@
         <div class="field" style="margin-top:14px"><label for="notes">Catatan untuk admin <span class="muted">(opsional)</span></label><input class="input" id="notes" name="notes" placeholder="Contoh: ambil sore sekitar jam 4"></div>
       </div>
 
+      ${rent.length ? `<div class="card">
+        <div class="card-title"><i class="fa-solid fa-wallet"></i> Opsi pembayaran</div>
+        ${anyMustFull ? `<div class="notice amber"><i class="fa-solid fa-circle-info"></i><div>Untuk sewa H-1 dan hari H, pembayaran wajib dilakukan secara penuh (lunas).</div></div>`
+          : `<div class="dl-opts" role="radiogroup" aria-label="Opsi pembayaran">
+          <label class="radio-card"><input type="radio" name="payopt" value="dp" ${payOpt === 'dp' ? 'checked' : ''}><span class="rc-ic"><i class="fa-solid fa-hand-holding-dollar"></i></span><span><strong>DP ${st.dpPercent}%</strong><small>Sisanya dilunasi saat ambil / kembali barang.</small></span></label>
+          <label class="radio-card"><input type="radio" name="payopt" value="full" ${payOpt === 'full' ? 'checked' : ''}><span class="rc-ic"><i class="fa-solid fa-circle-check"></i></span><span><strong>Lunas (Full Payment)</strong><small>Bayar penuh sekarang, tidak ada sisa pembayaran saat ambil barang.</small></span></label>
+        </div>`}
+      </div>` : ''}
 
       ${rent.length ? `<div class="notice" style="margin-top:18px"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>Kebijakan pembatalan sewa</strong><ul>${st.cancelPolicy.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
         <p style="margin-top:6px">Tanggal ambil paling awal: <strong>${D.fmtDate(earliest, true)}</strong>. ${D.addDays(earliest, -st.cancelDays) < D.today()
@@ -130,6 +148,7 @@
       <p class="dl-info"><i class="fa-brands fa-whatsapp"></i><span>Ongkir dihitung sesuai ekspedisi &amp; berat paket, dikonfirmasi admin via WhatsApp setelah kamu mengirim bukti pembayaran, <b>tidak masuk total belanja</b>, dan dibayar langsung ke admin. Nomor resi dikirim lewat WhatsApp setelah paket diserahkan ke ekspedisi.</span></p>
     </div>`;
   }
+  if (rent.length) form.addEventListener('change', (e) => { if (e.target.name === 'payopt') { payOpt = e.target.value; drawSum(); } });
   if (buy.length) {
     form.addEventListener('change', (e) => { if (e.target.name === 'bpick') { SB.pick = e.target.value; drawBuyDeliv(); drawSum(); } });
     form.addEventListener('input', (e) => { if (e.target.id === 'dlAddrBuy') SB.address = e.target.value; });
@@ -264,7 +283,9 @@
         const subtotal = Rules.itemsSubtotal(lines, days);
         const disc = usePr && usePr.rent ? (usePr.promo.type === 'persen' ? { code: usePr.promo.code, type: 'persen', value: usePr.promo.value, amount: 0 } : { code: usePr.promo.code, type: 'nominal', fixed: Math.round(usePr.rent * subtotal / rentTotal), amount: 0 }) : null;
         const dep = items.reduce((a, it) => a + depOf(it), 0);
-        const b = Object.assign({}, common, { id: DB.nextId('RNT', DB.bookings()), items: lines, start, end, days, deposit: dep, subtotal, total: subtotal, dp: Math.round(subtotal * st.dpPercent / 100), fine: 0, discount: disc,
+        /* H-1 / H (kurang dari 2 hari ke tanggal ambil booking ini): wajib Lunas, berapa pun pilihan customer di form */
+        const effPayOpt = mustFullPay(start) ? 'full' : payOpt;
+        const b = Object.assign({}, common, { id: DB.nextId('RNT', DB.bookings()), items: lines, start, end, days, deposit: dep, subtotal, total: subtotal, dp: effPayOpt === 'full' ? subtotal : Math.round(subtotal * st.dpPercent / 100), paymentOption: effPayOpt, fine: 0, discount: disc,
           status: 'menunggu_pembayaran', paymentStatus: 'unpaid', payments: [], refunds: [], changes: [], history: [{ at: D.nowStamp(), text: 'Booking dibuat' }] }, grp ? { group: grp } : {});
         if (SV.mode !== 'ambil' && !svcPlaced && start === earliest) {
           svcPlaced = true;
@@ -308,6 +329,7 @@
           notes: common.notes || null,
           promo_code: usePr && usePr.promo ? usePr.promo.code : null,
           guarantee_type: common.idType || null,
+          payment_option: effPayOpt,
         };
 
         /* Pesanan WAJIB tercatat di server. Bila ditolak (stok habis, data tidak valid, server error, koneksi putus),
@@ -320,6 +342,9 @@
           b.booking_code = svRes.data.booking.booking_code;
           b.nota_no = svRes.data.booking.nota_no;
           b.notaNo = svRes.data.booking.nota_no;
+          /* dp_amount & payment_option di server adalah yang final (aturan H-1/H dihitung ulang & divalidasi di sana) */
+          if (svRes.data.booking.dp_amount != null) b.dp = +svRes.data.booking.dp_amount;
+          if (svRes.data.booking.payment_option) b.paymentOption = svRes.data.booking.payment_option;
         }
 
         DB.saveBooking(b);
@@ -379,6 +404,9 @@
         if (rent.length && !rentOk) Cart.clear('buy'); else if (buy.length && !buyOk) Cart.clear('rent'); else Cart.clear(); }
       /* Pesanan sudah tercatat dengan tanggalnya sendiri: tanggal sewa di navbar dikosongkan untuk pesanan berikutnya */
       if (rent.length) { DB.setTrip(null); try { sessionStorage.setItem('annapurna:tripReset', '1'); } catch (e) { /* abaikan */ } }
+      /* Bunyi "pesanan diterima" langsung saat ini juga — beda dari notifikasi lain yang baru bunyi lewat
+         sinkronisasi berkala, karena ini hasil aksi customer sendiri di halaman yang sama. */
+      UI.custChime && UI.custChime();
       location.href = 'pembayaran?ids=' + ids.join(',');
     }, 'Menyimpan pesanan…');
   }

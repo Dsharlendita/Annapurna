@@ -203,7 +203,9 @@ class ApiController extends Controller
             'delivery_mode' => 'nullable|string',
             'notes' => 'nullable|string',
             'promo_code' => 'nullable|string',
+            'payment_option' => 'nullable|string|in:dp,full',
             'guarantee_type' => 'nullable|string',
+            'guarantee_name' => 'nullable|string|max:150',
             'is_walk_in' => 'nullable|boolean',
             'channel' => 'nullable|string|in:online,offline',
             'status' => 'nullable|string',
@@ -318,8 +320,17 @@ class ApiController extends Controller
                     }
                 }
             }
+            // Opsi pembayaran: DP 50% atau Lunas (Full Payment). H-1 / H wajib Lunas, dihitung & divalidasi di server
+            // (bukan hanya di frontend) supaya tidak bisa dimanipulasi oleh customer untuk tetap memilih DP di H-1/H.
+            // Dihitung dari selisih tanggal booking dibuat (hari ini, WIB) ke tanggal ambil (start_date).
+            $isStaffBooking = in_array(Auth::user()?->role, ['admin', 'owner'], true);
+            $daysToPickup = \Carbon\CarbonImmutable::now('Asia/Jakarta')->startOfDay()
+                ->diffInDays(\Carbon\CarbonImmutable::parse($validated['start_date'])->startOfDay(), false);
+            $mustFullPayment = !$isStaffBooking && $daysToPickup < 2; // H-1 (1) atau H (0, atau negatif)
+            $paymentOption = $mustFullPayment ? 'full' : (($validated['payment_option'] ?? 'dp') === 'full' ? 'full' : 'dp');
+
             $dpPercent = (int)Setting::get('dp_percent', 50);
-            $dpAmount = (int)round($total * $dpPercent / 100);
+            $dpAmount = $paymentOption === 'full' ? $total : (int)round($total * $dpPercent / 100);
             $payWindowHours = (int)Setting::get('pay_window_hours', 1);
 
             // Kode sementara unik; diganti RNT-YYYYMMDD-{id} setelah insert (count()+1 bentrok bila ada data terhapus / checkout bersamaan)
@@ -348,6 +359,7 @@ class ApiController extends Controller
                 'discount_reason' => $discReason,
                 'total_amount' => $total,
                 'dp_amount' => $dpAmount,
+                'payment_option' => $paymentOption,
                 'deposit_amount' => $depositAmount,
                 'payment_method' => $validated['payment_method'] ?? 'Transfer Bank',
                 'status' => $status,
@@ -356,6 +368,7 @@ class ApiController extends Controller
                 'delivery_mode' => $validated['delivery_mode'] ?? 'ambil',
                 'notes' => $validated['notes'] ?? null,
                 'guarantee_type' => $request->input('guarantee_type'),
+                'guarantee_name' => $request->input('guarantee_name'),
                 'expired_at' => $isWalkIn ? null : now()->addHours($payWindowHours),
             ]);
 

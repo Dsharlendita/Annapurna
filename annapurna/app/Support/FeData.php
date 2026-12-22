@@ -28,7 +28,7 @@ class FeData
 
     /** Pengaturan yang boleh diubah Admin (profil toko & rekening). Sisanya hanya Owner. */
     // Kunci pengaturan yang boleh diubah admin: profil toko + nilai varian barang (Data Barang) + gambar item laundry
-    public const ADMIN_SETTINGS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'instagram', 'tiktok', 'socials', 'address', 'banks', 'attributes', 'laundry', 'laundryOther'];
+    public const ADMIN_SETTINGS = ['storeName', 'hours', 'phone', 'whatsapp', 'email', 'instagram', 'tiktok', 'socials', 'address', 'banks', 'attributes', 'badges', 'conditions', 'laundry', 'laundryOther'];
 
     private static function date($d): ?string
     {
@@ -119,6 +119,7 @@ class FeData
             'desc' => $p->description,
             'specs' => $p->specs ?: [],
             'attrs' => $p->attrs ?: (object) [],
+            'specsExtra' => $p->specs_extra ?: [],
             'variant' => $variant,
             'deposit' => (int) $p->deposit,
             'minStock' => $p->min_stock,
@@ -201,6 +202,7 @@ class FeData
             'description' => $x['desc'] ?? null,
             'specs' => array_values((array) ($x['specs'] ?? [])),
             'attrs' => (array) ($x['attrs'] ?? []),
+            'specs_extra' => array_values((array) ($x['specsExtra'] ?? [])),
             'has_variant' => $variant !== null,
             'variant_data' => $variant,
             'deposit' => $int('deposit') ?? 0,

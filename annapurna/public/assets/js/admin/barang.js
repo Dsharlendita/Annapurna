@@ -1,10 +1,14 @@
 (function () {
   if (window.Admin.blocked) return;
   const { DB, Rules, STATUS, D, rupiah } = Ann;
-  const { $, $$, esc, asset, url, param, toast, modal, confirmBox, pill, downloadCSV, bindExport, validate, fileToDataURL } = UI;
+  const { $, $$, esc, asset, url, param, toast, modal: modalRaw, confirmBox, pill, downloadCSV, bindExport, validate, fileToDataURL } = UI;
   Admin.init('barang', 'Data Barang');
+  /* Semua jendela (form barang, restock, unit, paket, dll.) tidak tertutup saat klik di luar kotak, supaya isian tidak hilang.
+     Hanya bisa ditutup lewat tombol ×, Batal / Tutup, atau Simpan. */
+  const modal = (opts) => { const mm = modalRaw(opts);
+    ['mousedown', 'mouseup', 'click'].forEach((t) => mm.el.addEventListener(t, (e) => { if (!e.target.closest('.modal-box')) e.stopImmediatePropagation(); }, true));
+    return mm; };
   const T = D.today();
-  const CONDS = DB.COND_LIST;
   const cats = () => DB.categories(true);
   const prods = () => DB.products(true);
   const ACTIVE_ST = ['menunggu_pembayaran', 'menunggu_konfirmasi', 'dikonfirmasi', 'disewa'];
@@ -84,7 +88,7 @@
       return `<div class="var-chips">${A.values.map((a) => `<span>${esc(String(a).replace(/\s*\(.*\)/, ''))} <b>${tot(a)}</b></span>`).join('')}</div><button type="button" class="link-btn var-mx-btn" data-vmx="${p.id}"><i class="fa-solid fa-table-cells"></i> ${esc(String(A.label).replace(/\s*\(.*\)/, ''))} × ${esc(B.label)} (${B.values.length} ${esc(B.label.toLowerCase())})</button>`; };
     /* Aksi per baris: Restock & Edit; tombol Unit hanya muncul bila ada unit yang perlu perawatan (selain itu di menu "⋯") */
     const actions = (p, off) => `<td><div class="acts acts-compact">
-          <button class="btn btn-primary btn-xs" data-stk="${p.id}" title="Tambah atau kurangi stok${KIND === 'rent' && p.units && needsCare(p) ? ' · ada unit yang perlu perawatan' : ''}"><i class="fa-solid fa-boxes-stacked"></i> Ubah stok${KIND === 'rent' && p.units && needsCare(p) ? ' <span class="dot-warn"></span>' : ''}</button>
+          <button class="btn btn-primary btn-xs" data-stk="${p.id}" title="Tambah atau kurangi stok"><i class="fa-solid fa-boxes-stacked"></i> Ubah stok</button>
           <button class="btn btn-light btn-xs" data-edit="${p.id}"><i class="fa-solid fa-pen"></i> Edit</button>
           <div class="act-more"><button class="btn btn-light btn-xs act-more-btn" type="button" aria-haspopup="true" aria-expanded="false" title="Aksi lainnya"><i class="fa-solid fa-ellipsis"></i></button>
             <div class="act-menu" role="menu" hidden>
@@ -121,7 +125,10 @@
     const BRANDS = (() => { const out = []; DB.products().forEach((x) => { const b0 = String(x.brand || '').trim(); if (b0 && !out.some((o) => o.toLowerCase() === b0.toLowerCase())) out.push(b0); }); return out.sort((a0, b0) => a0.localeCompare(b0, 'id')); })();
     const sameBrand = (v) => { const c = String(v || '').trim().replace(/\s+/g, ' '); return BRANDS.find((b0) => b0.toLowerCase() === c.toLowerCase()) || c; };
     const isNew = !p;
-    p = p ? JSON.parse(JSON.stringify(DB.get('products').find((x) => x.id === p.id) || p)) : { id: '', name: '', cat: cats()[0].id, img: '', rent: 0, price: 0, stock: 1, rating: 5, reviews: 0, cond: 'Sangat Baik', badge: '', featured: false, desc: '', specs: [], active: true, minDays: 1 };
+    p = p ? JSON.parse(JSON.stringify(DB.get('products').find((x) => x.id === p.id) || p)) : { id: '', name: '', cat: cats()[0].id, img: '', rent: 0, price: 0, stock: 1, rating: 5, reviews: 0, cond: 'Sangat Baik', badge: '', featured: false, desc: '', specs: [], specsExtra: [], active: true, minDays: 1 };
+    let specsExtra = (p.specsExtra || []).map((x) => Object.assign({ label: '', value: '' }, x));
+    let newAttrs = []; /* Atribut baru (field + nilai) yang diketik langsung dari form ini, belum tentu sudah ada di Konfigurasi Sistem */
+    let badgeColor = DB.badgeColor(p.badge);
     let img = p.img;
     /* Foto tambahan (maks. 8: tampak depan, belakang, detail…) & foto per nilai varian pertama (mis. per warna).
        Foto langsung diunggah ke server saat dipilih; bila gagal (offline) tetap disimpan dan dikirim bersama data barang. */
@@ -152,7 +159,7 @@
     const sec = (ic, t, sub) => `<div class="pf-sec"><h4><i class="fa-solid ${ic}"></i> ${t}</h4>${sub ? `<p>${sub}</p>` : ''}</div>`;
     let fk = isNew ? KIND : kindOf(p);
     const kindOpt = (k, ic, t, d) => `<label class="pk-opt"><input type="radio" name="pkind" value="${k}" ${fk === k ? 'checked' : ''}><span><i class="fa-solid ${ic}"></i><b>${t}</b><small>${d}</small></span></label>`;
-    const m = modal({ title: isNew ? 'Tambah barang' : `Edit ${esc(p.name)}`, size: 'xl', body: `
+    const m = modal({ guard: true, title: isNew ? 'Tambah barang' : `Edit ${esc(p.name)}`, size: 'xl', body: `
       <form id="pf" novalidate class="pf">
         ${isNew ? `<div class="pk-pick"><p class="pk-q">Jenis barang</p><div class="pk-opts">${kindOpt('rent', 'fa-campground', 'Barang sewa', 'Disewakan per malam / 3 hari / 5 hari. Punya unit fisik yang kembali ke gudang.')}${kindOpt('buy', 'fa-bag-shopping', 'Barang jual', 'Dijual putus ke customer. Stok berkurang saat terjual dan tidak bisa disewa.')}</div></div>`
           : `<div class="notice ${fk === 'rent' ? 'green' : 'blue'}" style="margin-bottom:14px"><i class="fa-solid ${fk === 'rent' ? 'fa-campground' : 'fa-bag-shopping'}"></i><div><b>Barang ${fk === 'rent' ? 'sewa' : 'jual'}</b> · jenis barang tidak bisa diubah supaya riwayat ${fk === 'rent' ? 'penyewaan' : 'penjualan'} tidak tercampur.</div></div>`}
@@ -169,10 +176,12 @@
             <div class="grid-3">
               <div class="field"><label>Merek <span class="opt">(opsional)</span></label><input class="input" name="brand" value="${esc(p.brand || '')}" placeholder="Ketik baru atau pilih yang sudah ada" list="brandL" autocomplete="off"><datalist id="brandL">${BRANDS.map((b0) => `<option value="${esc(b0)}">`).join('')}</datalist><span class="hint">${BRANDS.length ? `Sudah tercatat: ${BRANDS.slice(0, 8).map(esc).join(', ')}${BRANDS.length > 8 ? '…' : ''}. Huruf besar/kecil disamakan otomatis.` : 'Ketik nama merek.'}</span></div>
               <div class="field" id="skuF"><label>Kode barang / SKU <span class="opt">(opsional)</span></label><input class="input" name="sku" value="${esc(p.sku || '')}" placeholder="JKT-WP-01"></div>
-              <div class="field" data-k="rent"><label>Kondisi</label><select class="select" name="cond">${CONDS.map((c) => `<option ${c === p.cond ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+              <div class="field" data-k="rent"><label>Kondisi</label><input class="input" name="cond" list="condL" autocomplete="off" placeholder="Ketik baru atau pilih yang sudah ada" value="${esc(p.cond || '')}"><datalist id="condL">${DB.COND_LIST.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
             </div>
             <div class="grid-2">
-              <div class="field"><label>Label <span class="opt">(opsional)</span></label><select class="select" name="badge"><option value="">Tanpa label</option>${DB.ADMIN_BADGES.map((b) => `<option ${p.badge === b ? 'selected' : ''}>${b}</option>`).join('')}</select><span class="hint">Label Terlaris, Hampir habis, dan Rating Tertinggi diberikan otomatis oleh sistem.</span></div>
+              <div class="field"><label>Label <span class="opt">(opsional)</span></label><input class="input" name="badge" list="badgeL" autocomplete="off" placeholder="Ketik baru atau pilih yang sudah ada" value="${esc(p.badge || '')}"><datalist id="badgeL">${DB.badges().map((b) => `<option value="${esc(b.name)}">`).join('')}</datalist>
+                <div class="badge-color-pick" id="badgeColorPick" ${p.badge ? '' : 'hidden'}><input type="color" id="badgeColorInput" value="${badgeColor}"><span class="bcp-preview" id="badgeColorPreview">${esc(p.badge || '')}</span></div>
+                <span class="hint">Warna berlaku untuk semua barang yang pakai label ini. Label Terlaris, Hampir habis, dan Rating Tertinggi diberikan otomatis oleh sistem.</span></div>
             </div>
             </div></details>
           </div>
@@ -219,7 +228,9 @@
           <div class="field"><label>Ukuran / kapasitas <span class="opt">(opsional)</span></label><input class="input" name="dimension" value="${esc(p.dimension || '')}" placeholder="60 liter · 4 orang"></div>
           <div class="field" id="colorF"><label>Warna <span class="opt">(opsional)</span></label><input class="input" name="color" value="${esc(p.color || '')}" placeholder="Hijau army"></div>
         </div>
+        <div><h5 class="pf-mini">Spesifikasi lain <span class="opt">(opsional, bila kolom di atas belum cukup)</span></h5><div id="specExtraBox"></div><button type="button" class="btn btn-light btn-sm" id="addSpecExtra"><i class="fa-solid fa-plus"></i> Tambah spesifikasi lain</button></div>
         <div id="attrBox"></div>
+        <div style="margin-bottom:16px"><h5 class="pf-mini">Atribut lain <span class="opt">(opsional, bila kategori ini butuh field atribut baru selain di atas)</span></h5><div id="newAttrBox"></div><button type="button" class="btn btn-light btn-sm" id="addNewAttr"><i class="fa-solid fa-plus"></i> Tambah atribut lain</button><div class="hint" style="margin-top:8px">Beda dari "Spesifikasi lain" di atas: field ini tersimpan permanen untuk kategori barang ini dan muncul lagi di barang lain sekategori, tanpa perlu diatur Owner di Konfigurasi Sistem.</div></div>
         <div class="field"><label>Poin unggulan <span class="opt">(opsional, satu per baris)</span></label><textarea class="textarea" name="specs" rows="3" placeholder="Waterproof 3000mm&#10;Double layer">${esc((p.specs || []).join('\n'))}</textarea><span class="hint">Tampil sebagai daftar singkat di halaman produk.</span></div>
         <!-- Sematkan di beranda kini diatur di Konfigurasi Sistem → Tampilan & dokumen → Tampilan Beranda -->
       </form>`,
@@ -477,8 +488,24 @@
       const L = infoAttrs(E.cat.value);
       [['color', /^warna$/i], ['material', /^(bahan|material)$/i], ['weight', /^berat$/i]].forEach(([k, re]) => { const fld = E[k] && E[k].closest('.field'); if (fld) fld.hidden = L.some((x) => re.test(x.name)); });
       m.$('#attrBox').innerHTML = L.length ? `<h5 class="pf-mini">Atribut tambahan</h5><div class="grid-3">${L.map((a) => `<div class="field"><label>${esc(a.name)}${a.required ? ' <span class="req">*</span>' : ''}</label>${a.type === 'pilihan'
-        ? `<select class="select" data-at="${a.id}"><option value="">— Pilih —</option>${a.values.map((v) => `<option ${attrVals[a.id] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select>`
+        ? `<input class="input" data-at="${a.id}" list="attL${a.id}" autocomplete="off" placeholder="Ketik baru atau pilih yang sudah ada" value="${esc(attrVals[a.id] || '')}"><datalist id="attL${a.id}">${a.values.map((v) => `<option value="${esc(v)}">`).join('')}</datalist>`
         : `<input class="input" data-at="${a.id}" ${a.type === 'angka' ? 'type="number"' : ''} value="${esc(attrVals[a.id] || '')}">`}</div>`).join('')}</div>` : '';
+    }
+    function drawSpecExtra() {
+      m.$('#specExtraBox').innerHTML = specsExtra.map((x, i) => `<div class="grid-2 pf-spec-extra" style="align-items:center;gap:8px;margin-bottom:8px">
+        <input class="input" data-sx="label" data-i="${i}" value="${esc(x.label)}" placeholder="Nama spesifikasi, mis. Kapasitas tabung">
+        <div style="display:flex;gap:8px"><input class="input" data-sx="value" data-i="${i}" value="${esc(x.value)}" placeholder="Isinya, mis. 1 kg" style="flex:1"><button type="button" class="icon-btn" data-sxrm="${i}" aria-label="Hapus baris" title="Hapus baris"><i class="fa-solid fa-xmark"></i></button></div>
+      </div>`).join('');
+    }
+    function drawNewAttrs() {
+      m.$('#newAttrBox').innerHTML = newAttrs.map((x, i) => `<div class="grid-2 pf-spec-extra" style="align-items:center;gap:8px;margin-bottom:8px">
+        <input class="input" data-na="name" data-i="${i}" value="${esc(x.name)}" placeholder="Nama atribut, mis. Bahan lapisan">
+        <div style="display:flex;gap:8px"><input class="input" data-na="value" data-i="${i}" value="${esc(x.value)}" placeholder="Isinya, mis. Polyester" style="flex:1"><button type="button" class="icon-btn" data-narm="${i}" aria-label="Hapus baris" title="Hapus baris"><i class="fa-solid fa-xmark"></i></button></div>
+      </div>`).join('');
+    }
+    function drawBadgeColor() {
+      const inp = m.$('#badgeColorInput'); if (inp) inp.value = badgeColor;
+      const pv = m.$('#badgeColorPreview'); if (pv) { pv.textContent = m.$('[name="badge"]').value.trim() || '…'; pv.style.background = badgeColor; pv.style.color = DB.contrastText(badgeColor); }
     }
     m.$('#vOn').addEventListener('change', (e) => {
       if (!e.target.checked && p.id && DB.hasVariant(p) && p.variant.options.some((o) => bookedSize(p.id, o.name))) { e.target.checked = true; toast('Varian tidak bisa dimatikan karena masih dipakai booking aktif.', 'err'); return; }
@@ -541,7 +568,20 @@
     /* Pilihan yang diketik lalu ditinggal (tanpa Enter) tetap ditambahkan */
     m.$('#vBox').addEventListener('focusout', (e) => { const t = e.target; const d = t.dataset; if (!d || !d.newv || !t.value.trim()) return; const v = t.value; setTimeout(() => { if (t.isConnected) addValue(+d.newv, v, true); }, 0); });
     m.$('#attrBox').addEventListener('input', (e) => { const k = e.target.dataset.at; if (k) attrVals[k] = e.target.value; });
-    drawV(); drawAttrs(); applyKind();
+    m.$('#specExtraBox').addEventListener('input', (e) => { const f = e.target.dataset.sx; const i = +e.target.dataset.i; if (f && specsExtra[i]) specsExtra[i][f] = e.target.value; });
+    m.$('#specExtraBox').addEventListener('click', (e) => { const x = e.target.closest('[data-sxrm]'); if (!x) return; specsExtra.splice(+x.dataset.sxrm, 1); drawSpecExtra(); });
+    m.$('#addSpecExtra').addEventListener('click', () => { specsExtra.push({ label: '', value: '' }); drawSpecExtra(); const ins = m.$$('[data-sx="label"]'); ins[ins.length - 1].focus(); });
+    m.$('#newAttrBox').addEventListener('input', (e) => { const f = e.target.dataset.na; const i = +e.target.dataset.i; if (f && newAttrs[i]) newAttrs[i][f] = e.target.value; });
+    m.$('#newAttrBox').addEventListener('click', (e) => { const x = e.target.closest('[data-narm]'); if (!x) return; newAttrs.splice(+x.dataset.narm, 1); drawNewAttrs(); });
+    m.$('#addNewAttr').addEventListener('click', () => { newAttrs.push({ name: '', value: '' }); drawNewAttrs(); const ins = m.$$('[data-na="name"]'); ins[ins.length - 1].focus(); });
+    m.$('[name="badge"]').addEventListener('input', (e) => {
+      const v = e.target.value.trim(); m.$('#badgeColorPick').hidden = !v;
+      const match = DB.badges().find((b) => b.name.toLowerCase() === v.toLowerCase());
+      if (match) badgeColor = match.color; else if (!v) badgeColor = '#9e9e9e';
+      drawBadgeColor();
+    });
+    m.$('#badgeColorInput').addEventListener('input', (e) => { badgeColor = e.target.value; drawBadgeColor(); });
+    drawV(); drawAttrs(); drawSpecExtra(); drawNewAttrs(); drawBadgeColor(); applyKind();
     m.$('#pImg').addEventListener('change', async (e) => {
       const f = e.target.files[0]; if (!f) return;
       if (f.size > 5e6) { toast('Ukuran foto maksimal 5 MB.', 'err'); return; }
@@ -583,7 +623,7 @@
       const cost0 = E.cost && E.cost.value !== '' ? +E.cost.value : (p.cost != null && p.cost !== '' ? +p.cost : '');
       const sups = [...new Set((DB.restocks ? DB.restocks() : []).map((x) => x.supplier).filter(Boolean))].slice(0, 12); /* supplier yang pernah dipakai */
       const opt = (k, ic, t, d, dis) => `<button type="button" class="stk-opt" data-ad="${k}" ${dis ? 'disabled' : ''}><span class="ic"><i class="fa-solid ${ic}"></i></span><span><b>${t}</b><small>${d}</small></span><i class="fa-solid fa-chevron-right muted"></i></button>`;
-      const am = modal({ title: `Stok bertambah ${diff} · dari mana?`, size: 'lg', body: `<div class="stk-opts">
+      const am = modal({ guard: true, title: `Stok bertambah ${diff} · dari mana?`, size: 'lg', body: `<div class="stk-opts">
         ${opt('beli', 'fa-receipt', 'Pembelian baru', plan ? `Barang baru dibeli dari supplier. Dicatat sebagai pengeluaran "Pembelian Barang" di Keuangan.${fk === 'rent' ? ' Kode unit baru dibuat otomatis.' : ''}` : 'Belum bisa: susunan varian juga berubah. Lihat petunjuk di bawah.', !plan)}
         ${opt('koreksi', 'fa-pen-to-square', 'Hanya koreksi', 'Stok lama yang belum tercatat atau salah hitung. Tidak masuk Keuangan.')}</div>
         ${plan ? `<div class="ad-buy" id="adBuy" hidden>
@@ -612,7 +652,7 @@
       });
     });
     const askKoreksi = (diff) => new Promise((resolve) => {
-      const km = modal({ title: `Stok berkurang ${diff} · alasannya?`, body: `
+      const km = modal({ guard: true, title: `Stok berkurang ${diff} · alasannya?`, body: `
         <div class="notice" style="margin-bottom:12px"><i class="fa-solid fa-circle-info"></i><div>Pengurangan stok <b>tidak</b> mengubah Keuangan. ${fk === 'rent' ? 'Unit yang sedang di gudang dinonaktifkan otomatis dan tetap terlihat di Daftar unit.' : ''}</div></div>
         <div class="grid-2"><div class="field"><label>Alasan <span class="req">*</span></label><select class="select" id="kxWhy"><option>Barang rusak</option><option>Barang hilang</option><option>Hitung ulang stok</option><option>Salah input sebelumnya</option>${fk === 'buy' ? '<option>Dijual di luar sistem</option>' : ''}<option>Lainnya</option></select></div>
         <div class="field"><label>Catatan <span class="opt">(wajib bila Lainnya)</span></label><input class="input" id="kxNote" maxlength="120"></div></div>`,
@@ -695,6 +735,9 @@
       }
       const missing = infoAttrs(E.cat.value).filter((a) => a.required && !String(attrVals[a.id] || '').trim());
       if (missing.length) { toast(`Isi atribut wajib: ${missing.map((a) => a.name).join(', ')}.`, 'err'); return; }
+      /* "Atribut lain": tolak nama yang sama persis dengan field Atribut tambahan yang sudah ada, supaya tidak diam-diam menimpa nilai di field aslinya */
+      const clashAttr = newAttrs.find((r) => { const n = String(r.name || '').trim(); return n && infoAttrs(E.cat.value).some((a) => a.name.toLowerCase() === n.toLowerCase()); });
+      if (clashAttr) { toast(`"${clashAttr.name}" sudah ada di Atribut tambahan di atas, isi nilainya di situ saja (bukan di Atribut lain).`, 'err'); return; }
       const reqVar = varAttrs(E.cat.value).filter((a) => a.required);
       if (reqVar.length && !variant) { toast(`Kategori ini wajib memakai varian ${reqVar.map((a) => a.name).join(' / ')}.`, 'err'); return; }
       const attrs = {}; infoAttrs(E.cat.value).forEach((a) => { const v = String(attrVals[a.id] || '').trim(); if (v) attrs[a.id] = v; });
@@ -733,14 +776,55 @@
         brand: sameBrand(t('brand')), sku: t('sku'), color: t('color'), material: t('material'), weight: t('weight'), dimension: t('dimension'), includes: t('includes'),
         minDays: Math.max(1, parseInt(E.minDays.value, 10) || 1), deposit: Math.max(0, +E.deposit.value || 0), variant, attrs,
         minStock: Math.max(0, parseInt(E.minStock.value, 10) || 0), serviceEvery: parseInt(E.serviceEvery.value, 10) || null, wash: fk === 'rent' && E.wash ? (E.wash.value === '1' ? true : E.wash.value === '0' ? false : null) : null,
-        desc: t('desc'), specs: E.specs.value.split('\n').map((s) => s.trim()).filter(Boolean), featured: fk === 'rent' && !!p.featured, /* diatur di Tampilan Beranda */ active: m.$('#pActive').checked, img, gallery: gallery.slice(0, 8) });
+        desc: t('desc'), specs: E.specs.value.split('\n').map((s) => s.trim()).filter(Boolean),
+        specsExtra: specsExtra.map((x) => ({ label: String(x.label || '').trim(), value: String(x.value || '').trim() })).filter((x) => x.label && x.value),
+        featured: fk === 'rent' && !!p.featured, /* diatur di Tampilan Beranda */ active: m.$('#pActive').checked, img, gallery: gallery.slice(0, 8) });
       /* Barang jual bervarian: harga barang = harga varian termurah (untuk kartu produk, urutan harga, & laporan) */
       if (variant && fk === 'buy') obj.price = Math.min(...variant.options.map((o) => +o.price || 0).filter((n) => n > 0));
       if (!variant) delete obj.variant;
       if (!obj.gallery.length) delete obj.gallery;
+      if (!obj.specsExtra.length) delete obj.specsExtra;
       if (units) obj.units = units;
       const before = stockMap0(isNew ? null : DB.product(obj.id));
       if (stkChange) DB.audit({ type: 'barang', action: stkChange.plus ? `Koreksi stok ${obj.name}: +${stkChange.newTot - stkChange.oldTot} (bukan pembelian, tidak masuk Keuangan)` : `Koreksi stok ${obj.name} (${stkChange.why || 'pindah stok'})`, ref: obj.id, changes: [{ field: 'Stok', from: String(stkChange.oldTot), to: String(stkChange.newTot) }] });
+      /* Nilai baru yang diketik di kombobox Kondisi / Label / Atribut tambahan → otomatis masuk ke daftar pusat (Konfigurasi Sistem) */
+      (function saveNewComboValues() {
+        const condName = String(obj.cond || '').trim(); const condAll = DB.conditions();
+        if (condName && !condAll.some((c) => c.name.toLowerCase() === condName.toLowerCase())) {
+          const next = [...condAll, { name: condName, rentable: true, tone: 'gray' }];
+          DB.saveConfig('conditions', next, `Menambah status barang baru "${condName}" dari form barang`, [{ field: 'Status barang', from: '', to: condName }]);
+        }
+        const badgeName = String(obj.badge || '').trim();
+        if (badgeName) {
+          const badgeAll = DB.badges(); const idx = badgeAll.findIndex((b) => b.name.toLowerCase() === badgeName.toLowerCase());
+          if (idx < 0) { badgeAll.push({ name: badgeName, color: badgeColor }); DB.saveConfig('badges', badgeAll, `Menambah label barang baru "${badgeName}" (warna ${badgeColor}) dari form barang`, [{ field: 'Label barang', from: '', to: `${badgeName} (${badgeColor})` }]); }
+          else if (badgeAll[idx].color !== badgeColor) { const oldColor = badgeAll[idx].color; badgeAll[idx].color = badgeColor; DB.saveConfig('badges', badgeAll, `Mengubah warna label "${badgeName}" dari form barang`, [{ field: `Warna label ${badgeName}`, from: oldColor, to: badgeColor }]); }
+        }
+        const attrAll = DB.attributes(true); let attrCh = false; const added = [];
+        infoAttrs(E.cat.value).filter((a) => a.type === 'pilihan').forEach((a) => {
+          const v = String(attrs[a.id] || '').trim(); if (!v) return; const def = attrAll.find((x) => x.id === a.id);
+          if (def && !def.values.some((x) => x.toLowerCase() === v.toLowerCase())) { def.values.push(v); attrCh = true; added.push({ field: def.name, from: '', to: v }); }
+        });
+        /* "+ Tambah atribut lain": field atribut baru yang diketik langsung dari form barang (bukan dari Konfigurasi Sistem).
+           Kalau namanya sudah ada (di kategori manapun), nilai baru ditambahkan ke daftar pilihan yang sudah ada & kategori ini diikutkan;
+           kalau belum ada sama sekali, dibuat definisi atribut baru (tipe pilihan, bukan varian) khusus kategori ini. */
+        newAttrs.forEach((row) => {
+          const name = String(row.name || '').trim(), val = String(row.value || '').trim(); if (!name || !val) return;
+          /* Cegah tabrakan diam-diam: kalau namanya sama persis dengan field Atribut tambahan yang sudah tampil di atas,
+             abaikan baris ini (nilai yang benar sudah diisi lewat field aslinya, bukan di sini). */
+          if (infoAttrs(E.cat.value).some((a) => a.name.toLowerCase() === name.toLowerCase())) return;
+          let def = attrAll.find((x) => x.name.toLowerCase() === name.toLowerCase());
+          if (def) {
+            if (!(def.cats || []).includes(E.cat.value)) { def.cats = [...(def.cats || []), E.cat.value]; attrCh = true; }
+            if (def.type === 'pilihan' && !def.values.some((x) => x.toLowerCase() === val.toLowerCase())) { def.values.push(val); attrCh = true; }
+          } else {
+            def = { id: 'at-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Math.random().toString(36).slice(2, 6), name, type: 'pilihan', values: [val], variant: false, cats: [E.cat.value], required: false, active: true };
+            attrAll.push(def); attrCh = true;
+          }
+          obj.attrs[def.id] = val; added.push({ field: def.name, from: '', to: val });
+        });
+        if (attrCh) DB.saveConfig('attributes', attrAll, 'Menambah atribut barang baru dari form barang', added);
+      })();
       DB.saveProduct(obj); m.close(); toast(isNew ? 'Barang baru ditambahkan.' : 'Perubahan disimpan.'); draw();
       /* Tambah stok lewat Restock: struktur sudah tersimpan, sekarang Restock terbuka dengan kombinasi terisi */
       if (restockAfter && buyInfo) { setTimeout(() => finishRestock(obj.id, restockAfter.map((l) => ({ size: l.size, qty: l.qty })), buyInfo), 230); return; }
@@ -756,7 +840,7 @@
   const stockMap0 = (p) => { const M = {}; if (!p) return M; if (DB.hasVariant(p)) p.variant.options.forEach((o) => { M[o.name] = +o.stock || 0; }); else M._ = +p.stock || 0; return M; };
   function purchasePrompt(p, add, isNew, fk) {
     const qty = add.reduce((a, x) => a + x.qty, 0); const rent = fk === 'rent';
-    const m = modal({ title: isNew ? 'Stok awal: barang baru dibeli?' : `Stok ${esc(p.name)} bertambah ${qty} unit`, body: `
+    const m = modal({ guard: true, title: isNew ? 'Stok awal: barang baru dibeli?' : `Stok ${esc(p.name)} bertambah ${qty} unit`, body: `
       <p style="font-size:13.5px;margin:0 0 10px">${isNew ? `Barang ini dibuat dengan stok awal <b>${qty} unit</b>.` : `Stok bertambah <b>${qty} unit</b>${add.some((x) => x.size) ? ` (${esc(add.map((x) => `${x.size} +${x.qty}`).join(', '))})` : ''}.`} Apakah ini <b>pembelian baru</b>?</p>
       <div class="notice" style="margin-bottom:12px"><i class="fa-solid fa-circle-info"></i><div><b>Ya, pembelian baru</b> → dicatat sebagai pengeluaran <b>Pembelian Barang</b> lini <b>${rent ? 'Rental' : 'Penjualan'}</b>, supaya rekap keuangan benar.<br><b>Bukan</b> → hanya koreksi data / stok lama yang sudah dimiliki toko, tidak masuk keuangan.</div></div>
       <div class="grid-2"><div class="field"><label>Harga beli per unit (Rp)</label><input class="input" type="number" min="0" id="ppCost" value="${p.cost || ''}" placeholder="Harga dari supplier"></div>
@@ -793,7 +877,7 @@
         <button type="button" class="icon-btn" data-f="x" aria-label="Hapus baris" title="Hapus baris"><i class="fa-solid fa-xmark"></i></button>
         ${sized ? `<div class="rs-b-new" hidden><input class="input" data-f="v1" placeholder="${esc(p.variant.label)} baru (mis. 44)" maxlength="30" value="${esc(r.newCombo ? r.newCombo.v1 || '' : '')}">${two ? `<input class="input" data-f="v2" placeholder="${esc(p.variant.label2)} baru (mis. Hitam)" maxlength="30" value="${esc(r.newCombo ? r.newCombo.v2 || '' : '')}">` : ''}</div>` : ''}
       </div>`;
-    const m = modal({ title: `Restock ${rent ? 'barang sewa' : 'barang jual'} · ${esc(p.name)}`, size: 'lg', body: `
+    const m = modal({ guard: true, title: `Restock ${rent ? 'barang sewa' : 'barang jual'} · ${esc(p.name)}`, size: 'lg', body: `
       <div class="rs-head"><img src="${asset(p.img)}" alt=""><div><b>${esc(p.name)}</b><small>${rent ? `<b>${p.stock}</b> unit sewa · tarif ${rupiah(p.rent)}/malam` : `Stok sekarang <b>${p.stock}</b> unit · harga jual ${rupiah(p.price)}`}</small></div></div>
       ${rent ? '<div class="notice green" style="margin:0 0 12px"><i class="fa-solid fa-barcode"></i><div>Unit fisik baru dibuat otomatis dengan kode lanjutan dan langsung bisa disewakan. Satu nota = satu pengeluaran <b>Pembelian Barang</b> (lini Rental).</div></div>' : '<p class="muted" style="font-size:12.5px;margin:0 0 10px"><i class="fa-solid fa-circle-info"></i> Satu nota = satu pengeluaran <b>Pembelian Barang</b> (lini Penjualan). Belanja stok tidak mengurangi laba.</p>'}
       <div class="rs-b-head muted">${sized ? esc(vl) + (two ? ' & ' + esc(p.variant.label2) : '') + ' · jumlah' : 'Jumlah'}</div>
@@ -908,10 +992,10 @@
     const L = prods().filter((x) => kindOf(x) === KIND && x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
     const lab = (x, n) => (DB.isVar2(x) ? DB.vParts(x, n).join(' / ') : n);
     const rowHtml = () => `<div class="rm-row"><select class="select" data-rm="p"><option value="">Pilih barang…</option>${L.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
-      <select class="select" data-rm="s" disabled><option value="">—</option></select>
+      <div class="rm-sz"><select class="select" data-rm="s" disabled><option value="">Tidak ada varian</option></select><a href="#" class="rm-sz-edit" data-rm="edit" hidden><i class="fa-solid fa-pen"></i> Atur varian di Edit Barang</a></div>
       <input class="input" type="number" min="1" data-rm="q" placeholder="Jumlah"><input class="input" type="number" min="0" data-rm="c" placeholder="Harga beli / unit">
       <span class="rm-sub">-</span><button type="button" class="icon-btn" data-rm="x" title="Hapus baris" aria-label="Hapus baris"><i class="fa-solid fa-xmark"></i></button></div>`;
-    const m = modal({ title: `Restock beberapa barang ${rent ? 'sewa' : 'jual'}`, size: 'xl', body: `
+    const m = modal({ guard: true, title: `Restock beberapa barang ${rent ? 'sewa' : 'jual'}`, size: 'xl', body: `
       <p class="muted" style="font-size:13px;margin:0 0 12px">Untuk belanja beberapa barang sekaligus dari satu supplier. ${rent ? 'Unit fisik baru dibuat otomatis per barang. ' : ''}Setiap barang dicatat sebagai pengeluaran "Pembelian Barang" di Keuangan. sama seperti restock per barang.</p>
       <div class="grid-3"><div class="field"><label>Tanggal beli</label><input class="input" type="date" id="rmDate" value="${T}" max="${T}"></div>
         <div class="field"><label>Supplier / toko <span class="opt">(opsional)</span></label><input class="input" id="rmSup"></div>
@@ -927,10 +1011,17 @@
       const n = m.$$('.rm-row').filter((r) => r.querySelector('[data-rm="p"]').value).length; m.$('#rmOk').innerHTML = `<i class="fa-solid fa-check"></i> Simpan restock${n ? ` (${n} barang)` : ''}`; };
     m.$('#rmAdd').addEventListener('click', () => { m.$('#rmRows').insertAdjacentHTML('beforeend', rowHtml()); calc(); });
     m.el.addEventListener('click', (e) => { const x = e.target.closest('[data-rm="x"]'); if (x) { const rows = m.$$('.rm-row'); if (rows.length > 1) x.closest('.rm-row').remove(); else x.closest('.rm-row').querySelectorAll('input,select').forEach((i) => { i.value = ''; }); calc(); } });
-    m.el.addEventListener('change', (e) => { const sp = e.target.closest('[data-rm="p"]'); if (sp) { const r = sp.closest('.rm-row'); const x = DB.product(sp.value); const ss = r.querySelector('[data-rm="s"]');
-        if (x && DB.hasVariant(x)) { ss.disabled = false; ss.innerHTML = `<option value="">Pilih ${esc((DB.variantLabel(x) || 'pilihan').toLowerCase())}…</option>` + x.variant.options.map((o) => `<option value="${esc(o.name)}">${esc(lab(x, o.name))} (stok ${+o.stock || 0})</option>`).join(''); }
-        else { ss.disabled = true; ss.innerHTML = '<option value="">—</option>'; }
+    m.el.addEventListener('change', (e) => { const sp = e.target.closest('[data-rm="p"]'); if (sp) { const r = sp.closest('.rm-row'); const x = DB.product(sp.value); const ss = r.querySelector('[data-rm="s"]'); const edit = r.querySelector('[data-rm="edit"]');
+        if (x && DB.hasVariant(x)) { ss.disabled = false; ss.innerHTML = `<option value="">Pilih ${esc((DB.variantLabel(x) || 'pilihan').toLowerCase())}…</option>` + x.variant.options.map((o) => `<option value="${esc(o.name)}">${esc(lab(x, o.name))} (stok ${+o.stock || 0})</option>`).join(''); edit.hidden = true; }
+        else { ss.disabled = true; ss.innerHTML = '<option value="">Tidak ada varian</option>'; edit.hidden = !x; if (x) edit.dataset.pid = x.id; }
         const ci = r.querySelector('[data-rm="c"]'); if (x && !ci.value && x.cost) ci.value = x.cost; } calc(); });
+    m.el.addEventListener('click', (e) => { const ed = e.target.closest('[data-rm="edit"]'); if (!ed) return; e.preventDefault();
+      const pid = ed.dataset.pid; if (!pid) return; const sel = ed.closest('.rm-row').querySelector('[data-rm="p"]');
+      form(DB.product(pid));
+      /* Setelah form Edit Barang ditutup (tersimpan atau batal), baris ini otomatis disegarkan supaya varian baru langsung terbaca */
+      const before = document.querySelectorAll('.modal').length;
+      const iv = setInterval(() => { if (document.querySelectorAll('.modal').length <= before) { clearInterval(iv); sel.dispatchEvent(new Event('change', { bubbles: true })); } }, 250);
+    });
     m.el.addEventListener('input', calc);
     m.$('#rmOk').addEventListener('click', () => {
       const lines = []; let bad = null;
@@ -965,7 +1056,7 @@
   }
   /* Nonaktifkan unit sewa: Hilang / Rusak total / Lainnya (catatan wajib untuk Lainnya) */
   function offUnit(pid, code, done, preset) {
-    const mm = modal({ title: `Nonaktifkan unit ${code}`, body: `<p class="muted" style="font-size:13px;margin-bottom:12px">Unit keluar dari stok dan tidak bisa disewa. Riwayatnya tetap tersimpan, dan unit bisa diaktifkan kembali kapan saja.</p>
+    const mm = modal({ guard: true, title: `Nonaktifkan unit ${code}`, body: `<p class="muted" style="font-size:13px;margin-bottom:12px">Unit keluar dari stok dan tidak bisa disewa. Riwayatnya tetap tersimpan, dan unit bisa diaktifkan kembali kapan saja.</p>
       <div class="off-opts">${[['hilang', 'fa-circle-question', 'Hilang', 'Tidak kembali / tidak ditemukan di gudang'], ['rusak', 'fa-heart-crack', 'Rusak total', 'Tidak bisa diperbaiki lagi'], ['lainnya', 'fa-ellipsis', 'Lainnya', 'Mis. sudah terlalu tua dan dipensiunkan']].map(([k, ic, t, d]) => `<label class="pk-opt"><input type="radio" name="offR" value="${k}" ${k === (preset || 'hilang') ? 'checked' : ''}><span><i class="fa-solid ${ic}"></i><b>${t}</b><small>${d}</small></span></label>`).join('')}</div>
       <div class="field" style="margin-top:12px"><label>Catatan <span class="opt" id="offOpt">(opsional)</span></label><input class="input" id="offN" placeholder="Contoh: frame patah di 3 ruas, tidak ada suku cadang"></div>`,
       foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-danger" id="offOk"><i class="fa-solid fa-ban"></i> Nonaktifkan unit</button>' });
@@ -1033,7 +1124,7 @@
       if (e.target.closest('#uAdd')) { restockModal(pid, { size: m.$('#uSize') ? m.$('#uSize').value : '', onDone: draw }); return; }
       if (svc) {
         const code = svc.dataset.usvc;
-        const mm = modal({ title: `Perawatan berkala · ${code}`, body: `<p class="muted" style="font-size:13px;margin-bottom:10px">Pengecekan rutin setiap ${p0.serviceEvery || DB.settings().serviceEvery || 10} kali sewa. Untuk kerusakan gunakan tombol <b>Rusak</b>.</p><div class="field"><label>Yang dicek / dikerjakan</label><textarea class="textarea" id="svN" placeholder="Contoh: cek frame & pasak, lapisi ulang anti air"></textarea></div>
+        const mm = modal({ guard: true, title: `Perawatan berkala · ${code}`, body: `<p class="muted" style="font-size:13px;margin-bottom:10px">Pengecekan rutin setiap ${p0.serviceEvery || DB.settings().serviceEvery || 10} kali sewa. Untuk kerusakan gunakan tombol <b>Rusak</b>.</p><div class="field"><label>Yang dicek / dikerjakan</label><textarea class="textarea" id="svN" placeholder="Contoh: cek frame & pasak, lapisi ulang anti air"></textarea></div>
           <div class="field"><label>Biaya (Rp) <span class="opt">(opsional)</span></label><input class="input" type="number" min="0" step="1000" id="svC" value="0"><span class="hint">Bila diisi, tercatat sebagai pengeluaran "Perawatan Alat". Kalau ternyata ada kerusakan, gunakan tombol <b>Rusak</b>.</span></div>`,
           foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="svOk">Simpan perawatan</button>' });
         mm.$('#svOk').addEventListener('click', () => {
@@ -1084,7 +1175,7 @@
   }
   function catForm(c) {
     const isNew = !c; c = c || { id: '', name: '', img: 'assets/img/categories/tenda.jpg' }; let img = c.img;
-    const m = modal({ title: isNew ? 'Tambah kategori' : 'Edit kategori', body: `<form id="cf" novalidate>
+    const m = modal({ guard: true, title: isNew ? 'Tambah kategori' : 'Edit kategori', body: `<form id="cf" novalidate>
         <div class="field"><label>Nama kategori</label><input class="input" name="cname" value="${esc(c.name)}" placeholder="Contoh: Peralatan Masak"></div>
         <div class="field"><label>Gambar kategori</label><div style="display:flex;gap:12px;align-items:center"><img id="cPrev" src="${asset(img)}" style="width:72px;height:72px;object-fit:cover;border-radius:10px"><label class="btn btn-light btn-sm" style="cursor:pointer"><i class="fa-solid fa-upload"></i> Ganti gambar<input type="file" accept="image/*" id="cImg" hidden></label></div></div></form>`,
       foot: `<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="cSave">Simpan</button>` });
@@ -1148,7 +1239,7 @@
         ${pickIdx === i ? `<div class="pk-pop" style="position:absolute;left:10px;right:10px;top:calc(100% + 4px);z-index:30;background:#fff;border:1px solid var(--line-2);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:10px"><input class="input" id="pkQ" placeholder="Ketik nama barang atau kategori…" value="${esc(pickQ)}" autocomplete="off"><div id="pkList" style="max-height:280px;overflow:auto;margin-top:8px">${pickList()}</div></div>` : ''}
       </div>`;
     }).join('') || '<p class="muted" style="font-size:12.5px">Belum ada alat. Klik "Tambah alat".</p>';
-    const m = modal({ title: isNew ? 'Tambah paket' : `Edit ${esc(p.name)}`, size: 'xl', body: `
+    const m = modal({ guard: true, title: isNew ? 'Tambah paket' : `Edit ${esc(p.name)}`, size: 'xl', body: `
       <form id="pkF" novalidate>
         <div class="grid-2">
           <div class="field"><label>Nama paket <span class="req">*</span></label><input class="input" name="name" value="${esc(p.name)}" placeholder="Contoh: Paket Tenda 2 Orang"></div>

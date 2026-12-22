@@ -63,7 +63,7 @@
   $('#storeChg').addEventListener('click', () => {
     const L = DB.bookings().filter((b) => ['menunggu_pembayaran', 'menunggu_konfirmasi', 'dikonfirmasi', 'disewa'].includes(b.status) && b.items.some((i) => i.kind === 'product'))
       .sort((a, b) => (a.status === 'disewa' ? -1 : 1) - (b.status === 'disewa' ? -1 : 1) || a.start.localeCompare(b.start));
-    const m = modal({ title: 'Catat ganti barang di toko', body: `<p class="muted" style="font-size:13.5px;margin-bottom:12px">Pilih booking milik customer yang sedang di toko.</p>
+    const m = modal({ guard: true, title: 'Catat ganti barang di toko', body: `<p class="muted" style="font-size:13.5px;margin-bottom:12px">Pilih booking milik customer yang sedang di toko.</p>
       <div class="input-icon" style="margin-bottom:10px"><i class="fa-solid fa-magnifying-glass"></i><input class="input" id="bkQ" placeholder="Cari no. booking atau nama customer…"></div><div id="bkList" class="bk-pick"></div>`, foot: '<button class="btn btn-light" data-close>Batal</button>' });
     const drawL = () => { const q = m.$('#bkQ').value.trim().toLowerCase(); const F = L.filter((b) => !q || `${b.id} ${NO(b)} ${b.customer.name}`.toLowerCase().includes(q));
       m.$('#bkList').innerHTML = F.length ? F.map((b) => `<button type="button" class="chg-line" data-bk="${b.id}"><span><b>${NO(b)} · ${esc(b.customer.name)}</b><small>${D.fmtRange(b.start, b.end)} · ${esc(Admin.itemsText(b))}</small></span>${pill('rental', b.status)}</button>`).join('') : '<p class="muted">Tidak ada booking aktif yang cocok.</p>'; };

@@ -22,18 +22,35 @@
   }
   const A = (p) => url('admin/' + p), O = (p) => url('owner/' + p);
 
-  /* Barang Keluar & Kembali + Perawatan unit kini jadi tab di menu Booking Rental → badge-nya ikut di sini */
-  /* "Ambil & kembali" (tab Booking Rental): yang harus diambil hari ini (atau lewat jadwal) + yang harus kembali hari ini / terlambat */
+  /* Barang Keluar & Kembali + Perawatan unit kini jadi tab di menu Transaksi Rental → badge-nya ikut di sini */
+  /* "Ambil & kembali" (tab Transaksi Rental): yang harus diambil hari ini (atau lewat jadwal) + yang harus kembali hari ini / terlambat */
   const todayBadge = () => { const T = D.today(); return DB.bookings().filter((b) => (b.status === 'dikonfirmasi' && b.start <= T) || (b.status === 'disewa' && b.end <= T)).length; };
-  const bookingBadge = () => DB.bookings().filter((b) => b.status === 'menunggu_konfirmasi').length + pendingRequests().length + todayBadge();
+  /* Supaya staff gak lupa isi ongkir: pesanan diantar yang masih berjalan tapi ongkir-nya belum disepakati
+     ikut dihitung di badge menu "Transaksi Rental" / "Transaksi Penjualan", jadi kelihatan dari menu manapun
+     (bukan cuma pas buka Dashboard). */
+  const ongkirBadge = (list) => list.filter((x) => Svc.mode(x) !== 'ambil' && !['selesai', 'dibatalkan'].includes(x.status) && !Svc.bill(x).ongkirSet).length;
+  /* Supaya staff gak lupa isi ongkir setelah verifikasi pembayaran booking yang butuh layanan antar/jemput:
+     id booking ditandai di sini, lalu tombol "Isi ongkir" di daftar booking (admin/booking.js) disorot (pulse)
+     sampai ongkir diisi / tombolnya diklik. Lihat BK.verifyDP() & runBooking('svcpay'). */
+  const ongkirFlag = new Set();
+  /* Booking sewa yang butuh layanan antar/jemput/jasa tenda tapi ongkir belum disepakati admin: "Catat barang
+     keluar" dikunci dulu (ketentuan mitra) supaya staff tidak lupa menyepakati ongkir sebelum barang dilepas. */
+  const ongkirMissing = (b) => Svc.mode(b) !== 'ambil' && !Svc.bill(b).ongkirSet;
+  /* Penjualan yang diantar tapi data pengiriman (ekspedisi + resi, atau kurir toko) belum diisi: "Tandai siap
+     diantar" dikunci dulu, baru aktif begitu ekspedisi/kurir sudah diisi lewat "Atur pengiriman". */
+  const shipMissing = (s) => Svc.isSaleDeliv(s) && s.status === 'dikemas' && !Svc.shipMode(s);
+  const bookingBadge = () => DB.bookings().filter((b) => b.status === 'menunggu_konfirmasi').length + pendingRequests().length + todayBadge() + ongkirBadge(DB.bookings());
   const op = (id) => OPS.find((o) => o.id === id);
+  /* Urutan & penamaan menu "Operasional" (revisi mitra): Kasir → Data Barang → Transaksi Rental → Transaksi Penjualan →
+     Transaksi Laundry → Ulasan & Testimoni. Nama "Transaksi ..." dipakai konsisten untuk tiap menu transaksional
+     (badge jumlah/counter di tiap menu tetap sama, hanya label teksnya yang berubah). */
   const OPS = [
     { id: 'kasir', href: A('kasir'), icon: 'fa-cash-register', label: 'Kasir toko' },
-    { id: 'booking', href: A('booking'), icon: 'fa-calendar-check', label: 'Booking Rental', cnt: bookingBadge },
     { id: 'barang', href: A('barang'), icon: 'fa-boxes-stacked', label: 'Data Barang' },
-    { id: 'penjualan', href: A('penjualan'), icon: 'fa-bag-shopping', label: 'Penjualan', cnt: () => DB.sales().filter((s) => ['diproses', 'dikemas'].includes(s.status) || s.paymentStatus === 'verifying').length },
+    { id: 'booking', href: A('booking'), icon: 'fa-calendar-check', label: 'Transaksi Rental', cnt: bookingBadge },
+    { id: 'penjualan', href: A('penjualan'), icon: 'fa-bag-shopping', label: 'Transaksi Penjualan', cnt: () => DB.sales().filter((s) => ['diproses', 'dikemas'].includes(s.status) || s.paymentStatus === 'verifying').length + ongkirBadge(DB.sales()) },
+    { id: 'laundry', href: A('laundry'), icon: 'fa-jug-detergent', label: 'Transaksi Laundry', cnt: () => DB.laundry().filter((o) => ['diterima', 'dicuci', 'siap'].includes(o.status)).length },
     { id: 'ulasan', href: A('ulasan'), icon: 'fa-star', label: 'Ulasan & Testimoni', cnt: () => DB.reviews().filter((r) => !r.seen).length },
-    { id: 'laundry', href: A('laundry'), icon: 'fa-jug-detergent', label: 'Laundry', cnt: () => DB.laundry().filter((o) => ['diterima', 'dicuci', 'siap'].includes(o.status)).length },
   ];
   const MENU = isOwner ? [
     { id: 'owner-dashboard', href: O('dashboard'), icon: 'fa-gauge-high', label: 'Dashboard' },
@@ -53,7 +70,7 @@
   ] : [
     { id: 'dashboard', href: A('dashboard'), icon: 'fa-gauge-high', label: 'Dashboard' },
     { grp: 'Operasional' },
-    op('kasir'), op('booking'), op('barang'), op('laundry'),
+    op('kasir'), op('barang'), op('booking'), op('laundry'),
     { grp: 'Pelanggan & Keuangan' },
     op('penjualan'),
     { id: 'keuangan', href: A('keuangan'), icon: 'fa-cash-register', label: 'Kas Harian' },
@@ -92,6 +109,7 @@
     const R = [...b.items.map((it) => `• ${it.qty}× ${it.name} — ${rupiah(Rules.lineUnit(it, b.days) * it.qty)}`)];
     approvedChanges(b).forEach((c) => R.push(`• Ganti barang: ${c.fromName} → ${c.toName} (${c.diff >= 0 ? '+' : '−'}${rupiah(Math.abs(c.diff))})`));
     R.push(`Total sewa: ${rupiah(b.total)} · Sudah dibayar: ${rupiah(bl.paid)}${sisa ? ` · Sisa: ${rupiah(sisa)}` : ' · LUNAS'}`);
+    if (b.idType) R.push(`Identitas jaminan: ${b.idType}${b.idName ? ' a.n. ' + b.idName : ''}`);
     if (withFine && late) {
       R.push('', `*Denda keterlambatan (${late} malam)*`, ...fl.map((x) => `• ${x.qty}× ${x.name}: ${rupiah(x.per)} × ${x.qty} × ${late} malam = ${rupiah(x.total)}`));
       R.push(`Total denda: ${rupiah(fine)}`, '', `*Total dibayar saat pengembalian: ${rupiah(sisa + fine)}*`, '_Denda bertambah setiap malam keterlambatan._');
@@ -411,7 +429,7 @@ Terima kasih atas kesabarannya.`;
     document.getElementById('pwNow').addEventListener('click', changePasswordModal);
   }
   function changePasswordModal() {
-    const m = UI.modal({ title: 'Ganti kata sandi', body: `
+    const m = UI.modal({ guard: true, title: 'Ganti kata sandi', body: `
       <form id="fpw" novalidate>
         <div class="field"><label>Kata sandi sekarang <span class="opt">(${me.role === 'owner' ? 'kata sandi awal sistem' : 'yang diberikan Owner'})</span></label><input class="input" type="password" name="old" autocomplete="current-password"></div>
         <div class="field"><label>Kata sandi baru</label><input class="input" type="password" name="npw" autocomplete="new-password"><span class="hint">Minimal 6 karakter.</span></div>
@@ -431,6 +449,7 @@ Terima kasih atas kesabarannya.`;
     Admin.active = active;
     dueTodayNotices(); stockNotices();
     shellState = { active, title }; renderShell(active, title);
+    UI.maskDateInputs(); /* tampilan field tanggal: DD/MM/YYYY (format Indonesia), bukan format lokal browser */
     if (window.Api) { syncOrders(); startPulse(); }   /* data pesanan dari server + cek pesanan baru otomatis */
     document.title = `${title} — ${isOwner ? 'Owner' : 'Admin'} Annapurna`;
     DB.touch();
@@ -549,12 +568,18 @@ Terima kasih atas kesabarannya.`;
     const laterOk = o.stage === 'keluar' ? (st.settleWhen || 'keduanya') !== 'ambil' : o.stage === 'kembali';
     const render = () => {
       const D0 = discAmt(); const dd = due(); const promo = b.discount ? +b.discount.amount || 0 : 0;
+      const full = b.paymentOption === 'full';
+      const fullySettled = dd === 0 && !S.extra && !had; /* sudah lunas total, tidak ada denda/biaya tambahan & belum ada diskon pelunasan dibuka */
       box.innerHTML = `<div class="stl">
         <div class="stl-h"><i class="fa-solid fa-cash-register"></i> Pelunasan ${dd ? '' : '<span class="pill green plain">Lunas</span>'}</div>
-        <div class="kv"><span>Harga sewa${b.fine ? ' + denda sebelumnya' : ''}</span><span>${rupiah(b.subtotal + (b.fine || 0))}</span></div>
+        ${fullySettled
+          /* Simplifikasi: kalau sudah lunas sepenuhnya, langsung 1 baris ringkas — tidak perlu lagi
+             Harga sewa / Sudah dibayar / Sisa Rp 0 yang berulang-ulang. */
+          ? `<div class="kv hl"><span>Sudah Lunas</span><span>${rupiah(Rules.paidTotal(b))}</span></div>`
+          : `<div class="kv"><span>Harga sewa${b.fine ? ' + denda sebelumnya' : ''}</span><span>${rupiah(b.subtotal + (b.fine || 0))}</span></div>
         ${promo ? `<div class="kv"><span>${esc(DB.discLabel(b.discount))}</span><span>− ${rupiah(promo)}</span></div>` : ''}
         ${had ? `<div class="kv stl-disc"><span>Diskon pelunasan · ${esc(b.settleDisc.reason || '')}<small>diberikan ${esc(b.settleDisc.by || '')}</small></span><span>− ${rupiah(had)}</span></div>` : ''}
-        <div class="kv"><span>Sudah dibayar (DP${Rules.paidTotal(b) > (b.dp || 0) ? ' & pembayaran lain' : ''})</span><span>− ${rupiah(Rules.paidTotal(b))}</span></div>
+        <div class="kv"><span>Sudah dibayar (${full ? 'Lunas' : 'DP'}${Rules.paidTotal(b) > (b.dp || 0) ? ' & pembayaran lain' : ''})</span><span>− ${rupiah(Rules.paidTotal(b))}</span></div>
         ${S.extra ? `<div class="kv"><span>${esc(o.extraLabel || 'Denda & biaya')}</span><span>+ ${rupiah(S.extra)}</span></div>` : ''}
         ${!had && sewaDue() > 0 ? (S.discOpen ? `<div class="stl-dbox"><div class="stl-drow"><div class="seg sm" data-sd="type"><button type="button" data-t="rp" class="${S.dtype === 'rp' ? 'active' : ''}">Rp</button><button type="button" data-t="pct" class="${S.dtype === 'pct' ? 'active' : ''}">%</button></div>
             <input class="input" data-sd="val" inputmode="numeric" ${S.dtype === 'pct' ? 'data-pct' : 'data-rp'} placeholder="${S.dtype === 'pct' ? 'Contoh: 10' : 'Contoh: 10000'}" value="${esc(S.dval || '')}"><button type="button" class="icon-btn" data-sd="x" title="Batalkan diskon"><i class="fa-solid fa-xmark"></i></button></div>
@@ -562,7 +587,7 @@ Terima kasih atas kesabarannya.`;
             ${S.reason === '__lain' ? `<input class="input" data-sd="rtext" placeholder="Alasan diskon" value="${esc(S.rtext || '')}">` : ''}</div>
             <div class="kv stl-disc"><span>Diskon pelunasan</span><span>− ${rupiah(D0)}</span></div><small class="muted">${S.dtype === 'pct' ? `Persen dihitung dari harga sewa ${rupiah(Math.max(0, (b.subtotal || 0) - (b.discount ? +b.discount.amount || 0 : 0)))}. ` : ''}Maksimal ${rupiah(sewaDue())} (sisa sewa). Diskon hanya bisa diberikan sekali per booking.</small></div>`
           : `<button type="button" class="link-btn stl-add" data-sd="open"><i class="fa-solid fa-tag"></i> + Diskon (mis. rating Google Maps)</button>`) : ''}
-        <div class="kv total"><span>Sisa yang harus dibayar</span><span>${rupiah(dd)}</span></div>
+        <div class="kv total"><span>Sisa yang harus dibayar</span><span>${rupiah(dd)}</span></div>`}
         ${dd ? `<div class="stl-pay">
           <label class="radio-line"><input type="radio" name="stlMode" value="now" ${S.mode === 'now' ? 'checked' : ''}> <span><b>${o.stage === 'detail' ? 'Pelunasan sudah diterima' : 'Terima pelunasan sekarang'}</b></span></label>
           ${S.mode === 'now' ? `<div class="stl-via">${PAYVIA.map(([k, ic]) => `<button type="button" data-via="${k}" class="${S.via === k ? 'on' : ''}"><i class="fa-solid ${ic}"></i> ${k}${k === 'Tunai' && o.stage === 'detail' ? ' (di lokasi antar)' : ''}</button>`).join('')}</div>
@@ -632,7 +657,7 @@ Terima kasih atas kesabarannya.`;
   /* Pelunasan dari Detail booking (diantar & bayar transfer / tunai di lokasi, atau menagih piutang) */
   function settleModal(id, done) {
     const b = DB.booking(id); if (!b) return;
-    const m = modal({ title: `Pelunasan · ${NO(b)}`, body: `<p class="muted" style="font-size:13px;margin:0 0 10px">${esc(b.customer.name)} · ${esc(itemsText(b))} · ${D.fmtRange(b.start, b.end)}${b.piutang ? ' · <b style="color:var(--red)">piutang setelah barang kembali</b>' : ''}</p><div id="stl"></div>`,
+    const m = modal({ guard: true, title: `Pelunasan · ${NO(b)}`, body: `<p class="muted" style="font-size:13px;margin:0 0 10px">${esc(b.customer.name)} · ${esc(itemsText(b))} · ${D.fmtRange(b.start, b.end)}${b.piutang ? ' · <b style="color:var(--red)">piutang setelah barang kembali</b>' : ''}</p><div id="stl"></div>`,
       foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="stlOk"><i class="fa-solid fa-check"></i> Simpan pelunasan</button>' });
     const sb = settleBox(m, b, { stage: 'detail', via: 'Transfer' });
     m.$('#stlOk').addEventListener('click', async () => {
@@ -879,6 +904,7 @@ Terima kasih atas kesabarannya.`;
     return actx;
   }
   const sndReady = () => !!(actx && actx.state === 'running');
+  let sndHintShown = false;
   function sndBtnState() {
     const on = sndOn(), wait = on && !sndReady();
     const st = document.getElementById('wmSndSt'), ic = document.getElementById('wmSndIc'), sw = document.getElementById('wmSndSw'), dot = document.getElementById('avDot');
@@ -886,7 +912,15 @@ Terima kasih atas kesabarannya.`;
     if (st) st.classList.toggle('warn', wait);
     if (ic) ic.className = `fa-solid ${on ? 'fa-volume-high' : 'fa-volume-xmark'}`;
     if (sw) sw.classList.toggle('on', on);
-    if (dot) { dot.hidden = !wait; dot.title = wait ? 'Suara pesanan baru belum bisa bunyi. Klik di mana saja pada halaman ini sekali.' : ''; }
+    /* Tanda "!" di avatar ini BUKAN error — artinya browser baru mengizinkan suara pesanan baru bunyi
+       setelah halaman disentuh/diklik sekali (kebijakan browser, bukan masalah di sistem). Supaya tidak
+       membingungkan (sebelumnya cuma ada di title/tooltip hover, yang gak kelihatan di HP), begitu tanda
+       ini muncul juga ditampilkan toast sekali saja per kunjungan supaya langsung jelas ke staff/owner. */
+    if (dot) {
+      dot.hidden = !wait;
+      dot.title = wait ? 'Suara pesanan baru belum bisa bunyi. Klik di mana saja pada halaman ini sekali.' : '';
+      if (wait && !sndHintShown) { sndHintShown = true; toast('Suara notifikasi pesanan baru belum aktif — klik di mana saja pada halaman ini sekali agar bisa bunyi.'); }
+    }
   }
   ['pointerdown', 'keydown', 'touchstart'].forEach((ev) => document.addEventListener(ev, () => { if (sndOn() && !sndReady()) { audioCtx(); setTimeout(sndBtnState, 300); } }, { capture: true, passive: true }));
   function chime() {
@@ -997,19 +1031,49 @@ Terima kasih atas kesabarannya.`;
     return 'local';
   }
 
+  /* Setelah "Catat barang keluar" / "Barang kembali" disimpan: modal konfirmasi + opsi cetak, pola yang sama seperti
+     modal "Transaksi tersimpan" di Kasir — supaya admin tidak perlu membuka lagi Detail booking hanya untuk mencetak
+     struk / kirim nota setelah memproses satu transaksi. */
+  function afterSavePrint(b, title, note) {
+    const m = modal({ title, body: `
+      <div class="notice green" style="margin-bottom:14px"><i class="fa-solid fa-circle-check"></i><div>${note}</div></div>
+      <h4 style="margin:0 0 8px">Cetak / kirim nota</h4>
+      <div class="k-print"><button type="button" class="btn btn-primary" id="apPrint"><i class="fa-solid fa-print"></i> Cetak struk (${UI.receiptPaper()} mm)</button>
+        <a class="btn btn-light" href="${url('invoice?id=' + b.id)}" target="_blank" rel="noopener noreferrer"><i class="fa-regular fa-file-lines"></i> Nota A4 / PDF</a>
+        <button type="button" class="btn btn-wa" id="apWa"><i class="fa-brands fa-whatsapp"></i> Kirim nota ke WhatsApp</button></div>`,
+      foot: '<button class="btn btn-primary" data-close>Tutup</button>' });
+    m.$('#apPrint').addEventListener('click', () => { const cur = DB.booking(b.id) || b; UI.reviewPrint('rent', cur, null, () => UI.printStruk(cur, 'rent')); });
+    m.$('#apWa').addEventListener('click', () => contactBooking(DB.booking(b.id) || b));
+  }
+
   const BK = {
     /* opt.quiet: dipakai dari dialog pembatalan (bukti valid lalu langsung dibatalkan) → tanpa notifikasi "dikonfirmasi" ke customer */
     async verifyDP(b, opt = {}) {
       const from = b.status;
       const fresh = await srvBooking(b, 'verifikasi', { action: 'terima' }); if (!fresh) return false;
       b = fresh;
-      if (!b._srv && !b.payments.some((p) => p.type === 'DP')) b.payments.push({ at: D.nowStamp(), amount: b.dp, type: 'DP' });
-      b.paymentStatus = 'dp_paid'; b.status = 'dikonfirmasi';
-      log(b, 'Pembayaran DP diverifikasi, booking dikonfirmasi', 'rental', `Mengonfirmasi booking ${NO(b)} (DP ${rupiah(b.dp)} diverifikasi)`, chg('Status booking', rl(from), rl('dikonfirmasi')));
+      /* Kalau ini respons asli dari server (b._srv), server SUDAH mengirim payment_status yang benar
+         (lunas untuk booking Bayar Lunas, dp_paid untuk booking DP — lihat PaymentService::verify()).
+         Dulu dua baris di bawah ini menimpa paksa jadi 'dp_paid' & 'dikonfirmasi' TANPA cek b._srv, jadi
+         status yang benar dari server (mis. 'lunas') ketiban balik jadi 'dp_paid' — itulah sebabnya booking
+         yang dibayar Lunas tetap tertulis "DP Lunas". Sekarang nilai hardcode ini hanya dipakai sebagai
+         fallback mode demo/offline (tanpa server sungguhan, b._srv kosong). */
+      if (!b._srv) {
+        if (!b.payments.some((p) => p.type === 'DP')) b.payments.push({ at: D.nowStamp(), amount: b.dp, type: 'DP' });
+        b.paymentStatus = b.paymentOption === 'full' ? 'lunas' : 'dp_paid'; b.status = 'dikonfirmasi';
+      }
+      const full = b.paymentOption === 'full';
+      log(b, `Pembayaran ${full ? '(Lunas)' : 'DP'} diverifikasi, booking dikonfirmasi`, 'rental', `Mengonfirmasi booking ${NO(b)} (${full ? 'pembayaran Lunas' : `DP ${rupiah(b.dp)}`} diverifikasi)`, chg('Status booking', rl(from), rl('dikonfirmasi')));
       DB.saveBooking(b);
       if (opt.quiet) return true;
-      DB.notify(b.customer.email, 'Booking dikonfirmasi', `DP ${rupiah(b.dp)} untuk ${NO(b)} diterima. Barang bisa diambil ${D.fmtDate(b.start, true)}.`, `pesanan?id=${b.id}`);
+      DB.notify(b.customer.email, 'Booking dikonfirmasi', `${full ? `Pembayaran Lunas ${rupiah(b.dp)}` : `DP ${rupiah(b.dp)}`} untuk ${NO(b)} diterima. Barang bisa diambil ${D.fmtDate(b.start, true)}.`, `pesanan?id=${b.id}`);
       toast(`${NO(b)} dikonfirmasi.`);
+      /* Butuh layanan antar/jemput & ongkir belum disepakati: langsung buka WA ke customer supaya staff tidak
+         lupa, dan sorot tombol "Isi ongkir" di daftar sampai diisi. */
+      if (Svc.mode(b) !== 'ambil' && !Svc.bill(b).ongkirSet) {
+        ongkirFlag.add(b.id);
+        try { window.open(custLink(b.customer), '_blank'); } catch (e) { /* popup diblokir browser, abaikan */ }
+      }
       return true;
     },
     async rejectProof(b, opt = {}) {
@@ -1026,12 +1090,13 @@ Terima kasih atas kesabarannya.`;
     },
     pickup(b, done, opt = {}) {
       const due = sisa(b); const fc = DB.formCfg('pickup'); const fromKasir = !!opt.fromKasir;
-      const m = modal({ title: `Catat barang keluar · ${NO(b)}`, size: 'lg', body: `${custFlag(b.customer)}
+      const m = modal({ guard: true, title: `Catat barang keluar · ${NO(b)}`, size: 'lg', body: `${custFlag(b.customer)}
         <div class="notice green fx-head" style="margin-bottom:14px"><i class="fa-solid fa-box-open"></i><div>${esc(b.customer.name)} mengambil <strong>${esc(itemsText(b))}</strong> untuk ${D.fmtRange(b.start, b.end)}.${fromKasir ? `<br><small>Data customer${b.idType ? `, jaminan <b>${esc(b.idType)}</b>` : ''} &amp; pembayaran sudah dicatat di kasir. Tinggal cek kelengkapan lalu serahkan barang.</small>` : ''}</div>${sopBox('pickup')}</div>
         <div class="grid-2">
           ${fc.idCard === 'sembunyi' || fromKasir ? '' : UI.idField('oId', b.idType || '', { required: fc.idCard === 'wajib', label: 'Identitas jaminan', hint: b.idType ? `Dipilih customer saat booking: <b>${esc(b.idType)}</b>` : '' })}
-          ${unitSummaryField(b)}
+          ${fc.idCard === 'sembunyi' || fromKasir ? '' : `<div class="field"><label for="oIdName">Nama identitas <span class="req">*</span></label><input class="input" id="oIdName" value="${esc(b.idName || '')}" placeholder="Nama sesuai kartu identitas yang dititipkan" maxlength="150"><span class="hint">Nama sesuai KTP / kartu yang dititipkan, supaya mudah dicari saat barang dikembalikan.</span></div>`}
         </div>
+        ${unitSummaryField(b)}
         ${unitPicker(b)}
         <label class="chk-line" id="oKelW"><input type="checkbox" id="oKel"> Kelengkapan sudah dicek bersama customer <span class="req">*</span></label>
         ${extraFields('pickup', { id: 'oNote', label: 'Catatan', placeholder: 'Contoh: frame lengkap, pasak 12 pcs' })}
@@ -1050,6 +1115,9 @@ Terima kasih atas kesabarannya.`;
         const note = m.$('#oNote') ? m.$('#oNote').value.trim() : '';
         if (fc.note === 'wajib' && !note) { m.$('#oNote').classList.add('err'); m.$('#oNote').focus(); toast('Catatan wajib diisi.', 'err'); return; }
         const idc = fromKasir ? { ok: true, value: b.idType || '' } : fc.idCard === 'sembunyi' ? { ok: true, value: '' } : UI.idRead(m.el, 'oId'); if (!idc.ok) return;
+        const idNameEl = m.$('#oIdName'); const idName = idNameEl ? idNameEl.value.trim().replace(/\s+/g, ' ') : '';
+        if (idNameEl && idName.length < 2) { idNameEl.classList.add('err'); idNameEl.focus(); toast('Isi nama identitas (nama sesuai kartu yang dititipkan).', 'err'); return; }
+        if (idNameEl) idNameEl.classList.remove('err');
         const picks = readUnitPicks(m, b); if (!picks) return;
         /* Unit yang masih tercatat "Dicuci" ikut dipilih → pastikan sudah bersih, lalu tandai selesai dicuci */
         const washing = m.$$('[data-upwrap] input[data-wash]:checked');
@@ -1060,12 +1128,13 @@ Terima kasih atas kesabarannya.`;
         /* Simpan ke server dulu. Bila ditolak (mis. DP belum diverifikasi, unit sedang dipakai), tidak ada yang berubah. */
         /* Uang pelunasan TIDAK dikirim di sini: settleApply() di bawah sudah mengirimnya ke /settle (cegah tercatat dobel) */
         const okSrv = await Api.busy(m.$('#oSave'), () => srvBooking(b, 'pickup', {
-          condition: OUT_COND, notes: note, unit_ids: picks || {}, deposit_in: b.deposit || 0,
+          condition: OUT_COND, notes: note, unit_ids: picks || {}, deposit_in: b.deposit || 0, guarantee_name: idName || undefined,
         }, { merge: false }), 'Menyimpan…');
         if (!okSrv) return;
         DB.assignUnits(b, picks);
+        if (idName) b.idName = idName;
         const stCh = (await settleApply(b, st0, 'Pelunasan')) || [];
-        b.out = { at: D.nowStamp(), cond: OUT_COND, idCard: idc.value, by: me.name, note, photo: ex.photo, extra: ex.extra, paidAtPickup: st0.pay ? st0.pay.amount : 0, payLater: st0.later, payLaterNote: st0.note || '', checklist: [...m.el.querySelectorAll('.sop-chk input:checked, .chk-line input:checked')].map((c) => (c.closest('label') || {}).innerText || '').map((t) => t.trim()).filter(Boolean).slice(0, 8) };
+        b.out = { at: D.nowStamp(), cond: OUT_COND, idCard: idc.value, idCardName: idName, by: me.name, note, photo: ex.photo, extra: ex.extra, paidAtPickup: st0.pay ? st0.pay.amount : 0, payLater: st0.later, payLaterNote: st0.note || '', checklist: [...m.el.querySelectorAll('.sop-chk input:checked, .chk-line input:checked')].map((c) => (c.closest('label') || {}).innerText || '').map((t) => t.trim()).filter(Boolean).slice(0, 8) };
         if (b.deposit) b.depositIn = { at: D.nowStamp(), amount: b.deposit, by: me.name };
         b.paymentStatus = sisa(b) ? 'dp_paid' : 'lunas'; b.settleLater = !!st0.later; b.status = 'disewa';
         if (st0.later) b.history.push({ at: D.nowStamp(), text: `Sisa ${rupiah(sisa(b))} dibayar saat barang kembali${st0.note ? ' · ' + st0.note : ''} (${me.name})` });
@@ -1073,12 +1142,15 @@ Terima kasih atas kesabarannya.`;
         DB.saveBooking(b);
         DB.notify(b.customer.email, 'Selamat bertualang!', `Barang ${NO(b)} sudah diambil. Harap kembalikan paling lambat ${D.fmtDate(b.end, true)}.`, `pesanan?id=${b.id}`);
         m.close(); toast(st0.later ? `Barang keluar tercatat. Sisa ${rupiah(sisa(b))} ditagih saat kembali.` : 'Barang keluar tercatat. Status: Sedang disewa.'); done && done();
+        /* fromKasir: modal "Transaksi tersimpan" dengan opsi cetak sudah ditampilkan oleh Kasir sendiri setelah ini,
+           tidak perlu dobel di sini */
+        if (!fromKasir) afterSavePrint(b, `Barang keluar · ${NO(b)}`, `${esc(b.customer.name)} sudah mengambil <strong>${esc(itemsText(b))}</strong>. Status: <b>Sedang disewa</b>.${st0.later ? ` Sisa ${rupiah(sisa(b))} ditagih saat barang kembali.` : ''}`);
       });
     },
     processReturn(b, done) {
       const fc = DB.formCfg('return'); const stR = DB.settings(); const hasUnits = b.items.some((it) => (it.units || []).length); const nowT = new Date().toTimeString().slice(0, 5);
       const anyWash = b.items.some((it) => (it.units || []).some((u) => DB.needsWash(DB.product(u.pid))));
-      const m = modal({ title: `Proses pengembalian · ${NO(b)}`, size: 'lg', body: `
+      const m = modal({ guard: true, title: `Proses pengembalian · ${NO(b)}`, size: 'lg', body: `
         <div class="notice fx-head" style="margin-bottom:12px"><i class="fa-solid fa-rotate-left"></i><div>Jadwal kembali <strong>${D.fmtDate(b.end, true)}</strong>${stR.lateAfterReturnTime ? `, paling lambat pukul <strong>${esc(stR.returnTime)}</strong>` : ''}. Barang: ${esc(itemsText(b))}.<div style="margin-top:6px"><span class="pill plain" id="rLate"></span></div></div>${sopBox('return')}</div>
         <p class="rt-when">Dicatat kembali: <b id="rWhen"></b> · <button type="button" class="link-btn" id="rWhenEd">ubah</button></p>
         <div class="grid-2" id="rWhenBox" hidden>
@@ -1175,6 +1247,7 @@ Terima kasih atas kesabarannya.`;
         DB.saveBooking(b);
         DB.notify(b.customer.email, 'Rental selesai — beri ulasan yuk!', `Terima kasih! ${NO(b)} sudah dikembalikan${r.fine ? ` dengan denda ${rupiah(r.fine)}` : ''}. Bagikan pengalamanmu dengan memberi bintang & ulasan.`, `pesanan?tab=riwayat&review=${b.id}`);
         m.close(); toast(b.piutang ? `Pengembalian tercatat. Piutang ${rupiah(b.piutang.amount)} muncul di Dashboard.` : 'Pengembalian tercatat. Booking lunas.'); done && done();
+        afterSavePrint(b, `Barang kembali · ${NO(b)}`, `Pengembalian <strong>${esc(itemsText(b))}</strong> dari ${esc(b.customer.name)} tercatat.${r.fine ? ` Denda ${rupiah(r.fine)}.` : ''}${b.piutang ? ` Piutang ${rupiah(b.piutang.amount)} (belum lunas).` : ' Status: <b>Selesai</b>.'}`);
         if (hasUnits) setTimeout(() => afterReturnPopup(b, uc), 250);
       });
     },
@@ -1190,7 +1263,7 @@ Terima kasih atas kesabarannya.`;
       const dpAmt = paidNow || b.dp || 0;
       const RS = [['cust', 'Permintaan customer', false], ['late', 'Toko terlambat konfirmasi', true], ['stock', 'Barang tidak tersedia / rusak', true], ['other', 'Lainnya', false]];
       const S = { r: opt.storeFault ? 'late' : '', valid: opt.storeFault ? 'yes' : '' };
-      const m = modal({ title: `Batalkan booking ${NO(b)}`, body: `
+      const m = modal({ guard: true, title: `Batalkan booking ${NO(b)}`, body: `
         <div class="field"><label>Alasan pembatalan</label>
           <div class="cx-rs">${RS.map(([k, l, t]) => `<button type="button" class="cx-r" data-rs="${k}">${t ? '<i class="fa-solid fa-store"></i> ' : ''}${l}</button>`).join('')}</div>
           <textarea class="textarea" id="cReason" placeholder="Contoh: permintaan customer via WhatsApp" style="margin-top:8px"></textarea>
@@ -1293,7 +1366,7 @@ Terima kasih atas kesabarannya.`;
         : `<div class="rf-acc"><div class="rf-acc-row"><span>Bank / e-wallet</span><b>${esc(rf.bank)}</b></div>${copyRow('No. rekening', rf.account, 'mono')}${copyRow('Atas nama', rf.holder)}${copyRow('Jumlah transfer', String(amt), '', rupiah(amt))}</div>`;
       return new Promise((resolve) => {
         let settled = false; const finish = (v) => { if (!settled) { settled = true; resolve(v); } };
-        const m = modal({ title: `Proses refund DP · ${NO(b)}`, size: 'lg', body: `
+        const m = modal({ guard: true, title: `Proses refund DP · ${NO(b)}`, size: 'lg', body: `
           <div class="notice green" style="margin-bottom:12px"><i class="fa-solid fa-hand-holding-dollar"></i><div>Kembalikan <b>${rupiah(amt)}</b>${pct < 100 && !(b.cancel && b.cancel.full) && amt < Rules.paidTotal(b) ? ` (${pct}% dari DP sesuai aturan refund)` : (b.cancel && b.cancel.full) ? ' (dikembalikan penuh — batal karena pihak toko)' : ''} ke <b>${esc(b.customer.name)}</b> · ${esc(b.customer.phone || '-')}.${c.reason ? `<br><small>Alasan batal: ${esc(c.reason)}</small>` : ''}</div></div>
           <div id="rfInfo">${rf ? `<div class="rf-acc-h"><b>Pilihan customer: ${esc(rf.method === 'tunai' ? 'Tunai di toko' : 'Transfer')}</b>${needPick ? '' : '<button type="button" class="link-btn" id="rfEdit"><i class="fa-solid fa-pen"></i> Ubah metode / rekening</button>'}</div>${needPick ? '' : accCard()}` : `<div class="notice amber"><i class="fa-solid fa-circle-exclamation"></i><div>${noPickMsg}</div></div>`}</div>
           <div id="rfPick" ${needPick ? '' : 'hidden'}>${UI.refundFields(Object.assign({ holder: b.customer.name || '' }, rf || {}), { admin: true })}</div>
@@ -1388,7 +1461,7 @@ Terima kasih atas kesabarannya.`;
     /* Perpanjangan sewa. req = permintaan customer (opsional) */
     extend(b, done, req) {
       const st = DB.settings(); const maxEnd = D.addDays(b.start, st.maxRentDays || 60);
-      const m = modal({ title: `${req ? 'Tinjau perpanjangan' : 'Perpanjang sewa'} · ${NO(b)}`, body: `
+      const m = modal({ guard: true, title: `${req ? 'Tinjau perpanjangan' : 'Perpanjang sewa'} · ${NO(b)}`, body: `
         <div class="notice" style="margin-bottom:14px"><i class="fa-solid fa-calendar"></i><div>Sewa sekarang <strong>${D.fmtRange(b.start, b.end)}</strong> (${b.days} malam). Barang: ${esc(itemsText(b))}.</div></div>
         <div class="field"><label>Tanggal kembali baru</label><input class="input" type="date" id="exEnd" min="${D.addDays(b.end, 1)}" max="${maxEnd}" value="${req ? req.to : D.addDays(b.end, 1)}" ${req ? 'disabled' : ''}></div>
         <div id="exInfo"></div>
@@ -1525,7 +1598,7 @@ Terima kasih atas kesabarannya.`;
     const label = (k) => (Svc.isTent(k) ? `${Svc.spec(k).label} (${rupiah(Svc.fee(k))}/tenda)` : Svc.spec(k).label);
     const adding = Svc.mode(b) === 'ambil'; const startMode = adding ? 'antar' : Svc.mode(b);
     const tentOk = Svc.tentCount(b.items) > 0;
-    const m = modal({ title: `${adding ? 'Tambah layanan' : 'Ubah layanan'} · ${NO(b)}`, body: `
+    const m = modal({ guard: true, title: `${adding ? 'Tambah layanan' : 'Ubah layanan'} · ${NO(b)}`, body: `
       ${adding ? '<p class="muted" style="font-size:13px;margin:-4px 0 12px">Pilih layanan yang diminta customer. Setelah disimpan, isi ongkir lewat <b>Perbarui nota</b> supaya tagihannya masuk ke nota customer.</p>' : ''}
       <div class="field"><label>Layanan</label><select class="select" id="svMode">${Object.keys(Svc.SPEC).filter((k) => !(adding && k === 'ambil') && (tentOk || !Svc.isTent(k) || Svc.mode(b) === k)).map((k) => `<option value="${k}" ${startMode === k ? 'selected' : ''}>${label(k)}</option>`).join('')}</select></div>
       <div id="svBody"></div>`, foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="svOk"><i class="fa-solid fa-check"></i> Simpan</button>' });
@@ -1573,7 +1646,7 @@ Terima kasih atas kesabarannya.`;
   function svcPay(b, done) {
     const tent = Svc.isTent(b); const d = b.deliv || {}; const bl0 = Svc.bill(b);
     const staff = DB.staff().filter((u) => u.status !== 'nonaktif'); const goes = Svc.delivers(b) || Svc.returnMode(b) === 'jemput';
-    const m = modal({ title: `Atur pengantaran & ongkir · ${NO(b)}`, body: `
+    const m = modal({ guard: true, title: `Atur pengantaran & ongkir · ${NO(b)}`, body: `
       <p class="muted" style="font-size:13px;margin-bottom:12px">Isi sesuai kesepakatan dengan customer via WhatsApp. Nota customer langsung diperbarui. Pembayaran masuk Keuangan lini <b>Rental</b>.</p>
       ${goes ? `<div class="ship-sec"><i class="fa-solid fa-motorcycle"></i> Staff pengantar <small>tampil di nota customer</small></div>
       <div class="grid-2"><div class="field"><label for="spCour">Nama staff</label><input class="input" id="spCour" list="spStaff" value="${esc(d.courier || '')}" placeholder="Pilih / ketik nama staff"><datalist id="spStaff">${staff.map((u) => `<option value="${esc(u.name)}">`).join('')}</datalist></div>
@@ -1667,8 +1740,12 @@ Terima kasih atas kesabarannya.`;
   const LD_FLOW = Laundry.FLOW;
   const ldItems = (o) => o.items.map((i) => `${i.qty}× ${i.name}`).join(', ');
   /* Struk laundry gaya kasir laundry pada umumnya: tgl terima, estimasi selesai, rincian per item, status bayar,
-     ketentuan (diatur Owner), kolom tanggal ambil & paraf. Kertas thermal 58/80 mm. */
-  function ldStruk(o, mm) { return UI.ldStruk(o, mm); }
+     ketentuan (diatur Owner), kolom tanggal ambil & paraf. Kertas thermal 58/80 mm.
+     Sebelum benar-benar tercetak, tampilkan dulu review struk (lihat UI.reviewPrint) — "after" (opsional) baru
+     dijalankan setelah staff menekan "Cetak Struk Sekarang", BUKAN langsung saat tombol cetak diklik, supaya
+     langkah wajib yang menunggu konfirmasi cetak (mis. mengaktifkan tombol "Selesai") tidak keliru tertandai
+     selesai padahal staff memilih "Kembali / Edit". */
+  function ldStruk(o, mm, after) { return UI.reviewPrint('laundry', o, mm, () => { UI.ldStruk(o, mm); if (after) after(); }); }
   /* Pesan WhatsApp laundry mengikuti status saat ini, beserta nota (rincian barang, total, status bayar) */
   const hariTgl = (iso) => { const x = new Date(String(iso).slice(0, 10) + 'T00:00:00'); return `${['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][x.getDay()]}, ${D.fmtDate(iso, true)}`; };
   function ldNotaText(o) {
@@ -1724,13 +1801,13 @@ Terima kasih atas kesabarannya.`;
         <div class="notice green" style="margin-bottom:12px"><i class="fa-solid fa-circle-check"></i><div>Pelunasan ${rupiah(Laundry.paid(x))} tercatat dan laundry ditandai <b>diambil</b>.</div></div>
         <p style="font-size:13.5px"><b>Wajib cetak struk pelunasan</b> dan berikan ke customer sebagai bukti pembayaran.</p>`,
         foot: `<button class="btn btn-primary" id="lpPrint"><i class="fa-solid fa-print"></i> Cetak struk</button><button class="btn btn-light" id="lpDone" disabled>Selesai</button>` });
-      m.$('#lpPrint').addEventListener('click', () => { ldStruk(DB.laundryOrder(x.id) || x); printed = true; m.$('#lpDone').disabled = false; });
+      m.$('#lpPrint').addEventListener('click', () => { ldStruk(DB.laundryOrder(x.id) || x, null, () => { printed = true; m.$('#lpDone').disabled = false; }); });
       m.$('#lpDone').addEventListener('click', () => { if (!printed) return; m.close(); done && done(); });
     }, true);
   }
   function ldPay(o, done, pickup) {
     const due = Math.max(0, Laundry.total(o) - Laundry.paid(o));
-    const m = modal({ title: `${pickup ? 'Pelunasan saat pengambilan' : 'Terima pembayaran'} · ${o.no}`, body: `<div class="kv"><span>Sisa tagihan</span><strong>${rupiah(due)}</strong></div>
+    const m = modal({ guard: true, title: `${pickup ? 'Pelunasan saat pengambilan' : 'Terima pembayaran'} · ${o.no}`, body: `<div class="kv"><span>Sisa tagihan</span><strong>${rupiah(due)}</strong></div>
       <div class="field" style="margin-top:10px"><label>Jumlah dibayar (Rp)</label><input class="input" type="number" id="lpAmt" value="${due}"></div>
       <div class="field"><label>Metode</label><select class="select" id="lpVia">${['Tunai', 'Transfer', 'QRIS'].map((x) => `<option>${x}</option>`).join('')}</select></div>`,
       foot: '<button class="btn btn-light" data-close>Batal</button><button class="btn btn-primary" id="lpOk"><i class="fa-solid fa-check"></i> Simpan</button>' });
@@ -1810,8 +1887,8 @@ Terima kasih atas kesabarannya.`;
 
   function bookingActions(b) {
     const a = [];
-    if (b.status === 'menunggu_konfirmasi') { a.push(['verify', 'fa-circle-check', 'Verifikasi DP', 'btn-primary']); a.push(['reject', 'fa-xmark', 'Tolak bukti', 'btn-danger']); }
-    if (b.status === 'menunggu_pembayaran') a.push(['verify', 'fa-money-bill', 'Tandai DP dibayar', 'btn-primary']);
+    if (b.status === 'menunggu_konfirmasi') { a.push(['verify', 'fa-circle-check', b.paymentOption === 'full' ? 'Verifikasi Pembayaran' : 'Verifikasi DP', 'btn-primary']); a.push(['reject', 'fa-xmark', 'Tolak bukti', 'btn-danger']); }
+    if (b.status === 'menunggu_pembayaran') a.push(['verify', 'fa-money-bill', b.paymentOption === 'full' ? 'Tandai Lunas dibayar' : 'Tandai DP dibayar', 'btn-primary']);
     if (b.status === 'dikonfirmasi') a.push(['pickup', 'fa-box-open', 'Catat barang keluar', 'btn-primary']);
     if (b.status === 'disewa') a.push(['return', 'fa-rotate-left', 'Proses pengembalian', 'btn-primary']);
     if (b.paymentStatus === 'refund_pending') a.push(['refund', 'fa-hand-holding-dollar', 'Proses refund', 'btn-gold']);
@@ -1824,7 +1901,7 @@ Terima kasih atas kesabarannya.`;
   async function runBooking(act, id, done) {
     const b = DB.booking(id); if (!b) return;
     const fin = () => { refreshShell(); done && done(); };
-    if (act === 'verify') { if (await confirmBox({ title: `Konfirmasi ${NO(b)}?`, text: `DP ${rupiah(b.dp)} dari ${b.customer.name} sudah masuk ke rekening toko.`, ok: 'Ya, konfirmasi' })) { if (await BK.verifyDP(b)) fin(); } }
+    if (act === 'verify') { const full = b.paymentOption === 'full'; if (await confirmBox({ title: `Konfirmasi ${NO(b)}?`, text: `${full ? `Pembayaran ${rupiah(b.dp)}` : `DP ${rupiah(b.dp)}`} dari ${b.customer.name} sudah masuk ke rekening toko.`, ok: 'Ya, konfirmasi' })) { if (await BK.verifyDP(b)) fin(); } }
     if (act === 'reject') { if (await BK.rejectProof(b)) fin(); }
     if (act === 'pickup') BK.pickup(b, fin);
     if (act === 'return') BK.processReturn(b, fin);
@@ -1835,7 +1912,7 @@ Terima kasih atas kesabarannya.`;
     if (act === 'dpwa') { dpLateWa(b); fin(); }
     if (act === 'swap') BK.storeChange(b, fin);
     if (act === 'extend') BK.extend(b, fin);
-    if (act === 'svcpay') { svcPay(b, fin); return; }
+    if (act === 'svcpay') { ongkirFlag.delete(b.id); svcPay(b, fin); return; }
     if (act === 'svcedit') { svcEdit(b, () => { fin(); bookingModal(id, done); }); return; }
     if (act === 'settle') { settleModal(id, fin); return; }
     if (act === 'remind') { remindWa(b); fin(); }
@@ -1868,16 +1945,18 @@ Terima kasih atas kesabarannya.`;
     const CI = UI.changeInfo(b); const dpPaid = (b.payments || []).filter((p) => p.type === 'DP').reduce((a, p) => a + (+p.amount || 0), 0); const mates = groupMates(b);
     const m = modal({ title: `Booking ${NO(b)}`, size: 'lg', body: `${custFlag(b.customer)}
       ${pendExt.length ? `<div class="notice" style="margin-bottom:12px"><i class="fa-solid fa-calendar-plus"></i><div>Customer mengajukan perpanjangan sampai <strong>${D.fmtDate(pendExt[0].to, true)}</strong> (+${pendExt[0].days} hari, ${rupiah(pendExt[0].cost)}). <a href="${A('permintaan?tab=extend')}" style="font-weight:700;text-decoration:underline">Tinjau</a></div></div>` : ''}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${pill('rental', b.status)} ${pill('payment', b.paymentStatus)}${b.group ? `<span class="grp-tag" style="margin:0"><i class="fa-solid fa-link"></i> Pesanan gabungan${mates.length ? ' · terkait ' + mates.map((x) => `${NO(x)} (${esc(itemsText(x))}, kembali ${D.fmtDate(x.end)})`).join(', ') : ''}</span>` : ''}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${pill('rental', b.status)} ${UI.paymentPill(b)}${b.group ? `<span class="grp-tag" style="margin:0"><i class="fa-solid fa-link"></i> Pesanan gabungan${mates.length ? ' · terkait ' + mates.map((x) => `${NO(x)} (${esc(itemsText(x))}, kembali ${D.fmtDate(x.end)})`).join(', ') : ''}</span>` : ''}</div>
       <div class="kv-grid">
         <div class="kv"><span>Customer</span><strong>${esc(b.customer.name)}</strong></div>
         <div class="kv"><span>Telepon</span><a href="${custLink(b.customer)}" target="_blank" rel="noopener noreferrer" style="color:var(--g700);font-weight:600"><i class="fa-brands fa-whatsapp"></i> ${esc(b.customer.phone)}</a></div>
+        ${b.idType ? `<div class="kv"><span>Jenis identitas</span><span>${esc(b.idType)}</span></div>` : ''}
+        ${b.idName ? `<div class="kv"><span>Nama identitas</span><strong>${esc(b.idName)}${b.idName.trim().toLowerCase() !== (b.customer.name || '').trim().toLowerCase() ? ' <small class="muted" style="font-weight:400">(beda dari nama penyewa)</small>' : ''}</strong></div>` : ''}
         <div class="kv"><span>Periode</span><span>${D.fmtRange(b.start, b.end)} (${b.days} malam)</span></div>
         <div class="kv"><span>Pengambilan</span><span>${svcTag(b, true)}</span></div>
-        <div class="kv"><span>Metode bayar</span><span>${esc(b.method || '-')}</span></div>
+        <div class="kv"><span>Metode bayar</span><span>${esc(UI.actualMethod(b))}</span></div>
         <div class="kv"><span>Dibuat</span><span>${D.fmtDateTime(b.createdAt)}</span></div>
       </div>
-      ${dpLate(b) ? `<div class="notice red" style="margin:4px 0 14px"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>${dpLate(b) === 'late' ? `Tanggal ambil (${D.fmtDate(b.start, true)}) sudah lewat` : 'Barang diambil hari ini'}, tapi bukti DP belum dicek.</strong> Cek bukti di bawah, lalu <b>Verifikasi DP</b> bila uang sudah masuk, dan hubungi customer.${dpLate(b) === 'late' ? ' Bila customer jadi batal, tekan <b>Batalkan &amp; kembalikan DP</b> — DP dikembalikan penuh karena keterlambatan dari toko.' : ''}<div class="acts" style="justify-content:flex-start;margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn btn-wa btn-sm" data-bdpwa><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${dpLate(b) === 'late' ? '<button class="btn btn-light btn-sm danger-text" data-bdpcx><i class="fa-solid fa-hand-holding-dollar"></i> Batalkan &amp; kembalikan DP</button>' : ''}</div></div></div>` : ''}
+      ${dpLate(b) ? (() => { const full = b.paymentOption === 'full'; const verb = full ? 'Verifikasi Pembayaran' : 'Verifikasi DP'; const noun = full ? 'pembayaran' : 'DP'; return `<div class="notice red" style="margin:4px 0 14px"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>${dpLate(b) === 'late' ? `Tanggal ambil (${D.fmtDate(b.start, true)}) sudah lewat` : 'Barang diambil hari ini'}, tapi bukti ${noun} belum dicek.</strong> Cek bukti di bawah, lalu <b>${verb}</b> bila uang sudah masuk, dan hubungi customer.${dpLate(b) === 'late' ? ` Bila customer jadi batal, tekan <b>Batalkan &amp; kembalikan ${noun}</b> — ${noun} dikembalikan penuh karena keterlambatan dari toko.` : ''}<div class="acts" style="justify-content:flex-start;margin-top:8px;gap:8px;flex-wrap:wrap"><button class="btn btn-wa btn-sm" data-bdpwa><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${dpLate(b) === 'late' ? `<button class="btn btn-light btn-sm danger-text" data-bdpcx><i class="fa-solid fa-hand-holding-dollar"></i> Batalkan &amp; kembalikan ${noun}</button>` : ''}</div></div></div>`; })() : ''}
       ${svcSection(b)}
       
       ${b.notes ? `<p style="font-size:13.5px"><span class="muted">Catatan:</span> ${esc(b.notes)}</p>` : ''}
@@ -1888,10 +1967,16 @@ Terima kasih atas kesabarannya.`;
         ${b.discount ? `<div class="kv"><span>${esc(DB.discLabel(b.discount))}</span><span style="color:var(--g700)">− ${rupiah(b.discount.amount)}</span></div>` : ''}
         ${b.fine ? `<div class="kv"><span>Denda</span><span>${rupiah(b.fine)}</span></div>` : ''}
         <div class="kv total"><span>${CI.ok.length ? 'Total baru' : 'Total'}</span><span>${rupiah(b.total)}</span></div>
-        ${dpPaid ? `<div class="kv"><span>DP sudah dibayar</span><span>${rupiah(dpPaid)}</span></div>` : `<div class="kv"><span>DP ${DB.settings().dpPercent}% yang harus dibayar</span><span>${rupiah(b.dp)}</span></div>`}
-        <div class="kv hl"><span>Dibayar</span><span>${rupiah(paid)}</span></div>
-        ${(b.refunds || []).length ? `<div class="kv"><span>Refund</span><span>− ${rupiah(b.refunds.reduce((s, r) => s + r.amount, 0))}</span></div>` : ''}
-        ${b.status !== 'dibatalkan' ? `<div class="kv"><span>Sisa</span><strong>${rupiah(sisa(b))}</strong></div>` : ''}
+        ${b.status !== 'dibatalkan' && sisa(b) === 0 && !(b.refunds || []).length
+          /* Sudah lunas sepenuhnya (baik via Full Payment maupun DP + pelunasan): ringkas jadi satu baris,
+             tidak perlu lagi baris Dibayar & Sisa Rp 0 yang berulang. */
+          ? `<div class="kv hl"><span>Sudah Lunas</span><span>${rupiah(paid)}</span></div>`
+          : `${b.paymentOption === 'full'
+              ? (dpPaid ? `<div class="kv"><span>Sudah dibayar (Lunas)</span><span>${rupiah(dpPaid)}</span></div>` : `<div class="kv"><span>Total yang harus dibayar (Lunas)</span><span>${rupiah(b.dp)}</span></div>`)
+              : (dpPaid ? `<div class="kv"><span>DP sudah dibayar</span><span>${rupiah(dpPaid)}</span></div>` : `<div class="kv"><span>DP ${DB.settings().dpPercent}% yang harus dibayar</span><span>${rupiah(b.dp)}</span></div>`)}
+            <div class="kv hl"><span>Dibayar</span><span>${rupiah(paid)}</span></div>
+            ${(b.refunds || []).length ? `<div class="kv"><span>Refund</span><span>− ${rupiah(b.refunds.reduce((s, r) => s + r.amount, 0))}</span></div>` : ''}
+            ${b.status !== 'dibatalkan' ? `<div class="kv"><span>Sisa</span><strong>${rupiah(sisa(b))}</strong></div>` : ''}`}
         ${b.deposit ? `<div class="kv"><span>Jaminan</span><span>${rupiah(b.deposit)} · ${b.depositOut ? `dikembalikan ${rupiah(b.depositOut.amount)}${b.depositOut.deducted ? ` (dipotong ${rupiah(b.depositOut.deducted)})` : ''}` : b.depositIn ? '<b style="color:#9a6508">dipegang toko</b>' : 'dibayar saat ambil'}</span></div>` : ''}
       </div>
       ${b.proof ? `<div class="mini-sec"><h4>Bukti pembayaran</h4><img class="proof-img" src="${asset(b.proof)}" alt="Bukti pembayaran"></div>` : b.status === 'menunggu_konfirmasi' ? '<div class="mini-sec"><h4>Bukti pembayaran</h4><p class="muted" style="font-size:13px">Bukti diunggah customer (contoh data demo tanpa gambar).</p></div>' : ''}
@@ -1912,19 +1997,23 @@ Terima kasih atas kesabarannya.`;
         const menu = [
           settleOk && !settleMain ? item('data-bsettle', 'fa-solid fa-cash-register', `Pelunasan ${rupiah(sisa(b))}`) : '',
           settleOk ? item('data-bdue', 'fa-brands fa-whatsapp', 'Tagih sisa via WA') : '',
+          /* Ditaruh menonjol di atas aksi lain supaya mudah ditemukan saat "Catat barang keluar" terkunci */
+          ongkirMissing(b) ? item('data-bact="svcpay"', 'fa-solid fa-calculator', 'Isi ongkir') : '',
           ...rest.map(([k, ic, l, c]) => item(`data-bact="${k}"`, ico(ic), l, c === 'btn-danger')),
           !['selesai', 'dibatalkan'].includes(b.status) && (Svc.has(b) || b.status !== 'disewa') ? item('data-bact="svcedit"', 'fa-solid fa-truck-ramp-box', Svc.has(b) ? 'Ubah layanan antar / jasa tenda' : 'Tambah layanan antar / jasa tenda') : '',
-          `<a class="fm-it" href="${url('invoice?id=' + b.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>`,
-          item(`data-bprint title="Struk thermal ${UI.receiptPaper()} mm"`, 'fa-solid fa-print', 'Cetak struk'),
         ].filter(Boolean).join('');
-        return `<details class="foot-more"><summary class="btn btn-light"><i class="fa-solid fa-ellipsis"></i> Lainnya</summary><div class="fm-list">${menu}</div></details>
+        /* "Nota" & "Cetak struk" tampil langsung di footer (tidak disembunyikan di menu "Lainnya"), sama seperti
+           pola di Detail Penjualan & Detail Laundry — admin tidak perlu mencari-cari menu lain untuk mencetak nota. */
+        return `${menu ? `<details class="foot-more"><summary class="btn btn-light"><i class="fa-solid fa-ellipsis"></i> Lainnya</summary><div class="fm-list">${menu}</div></details>` : ''}
+          <a class="btn btn-light" href="${url('invoice?id=' + b.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>
+          <button type="button" class="btn btn-light" data-bprint title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Cetak struk</button>
           <button type="button" class="btn btn-wa" data-bcontact><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>
           ${settleMain ? `<button type="button" class="btn btn-primary" data-bsettle><i class="fa-solid fa-cash-register"></i> Pelunasan ${rupiah(sisa(b))}</button>` : ''}
-          ${main.map(([k, ic, l, c]) => `<button class="btn ${c}" data-bact="${k}"><i class="${ico(ic)}"></i> ${l}</button>`).join('')}`;
+          ${main.map(([k, ic, l, c]) => { const lock = k === 'pickup' && ongkirMissing(b); return `<button class="btn ${c}" data-bact="${k}" ${lock ? 'disabled' : ''} title="${lock ? 'Isi ongkir dulu (menu Lainnya \u2192 Isi ongkir) sebelum barang bisa dicatat keluar' : ''}"><i class="${ico(ic)}"></i> ${l}</button>`; }).join('')}`;
       })() });
     m.el.addEventListener('click', (e) => { const fm = m.$('.foot-more'); if (fm && fm.open && !fm.contains(e.target)) fm.open = false; });
     m.$$('[data-bact]').forEach((btn) => btn.addEventListener('click', () => { m.close(); runBooking(btn.dataset.bact, id, done); }));
-    m.$('[data-bprint]').addEventListener('click', () => UI.printStruk(DB.booking(id), 'rent'));
+    m.$('[data-bprint]').addEventListener('click', () => UI.reviewPrint('rent', DB.booking(id), null, () => UI.printStruk(DB.booking(id), 'rent')));
     if (m.$('[data-bsettle]')) m.$('[data-bsettle]').addEventListener('click', () => { m.close(); settleModal(id, done); });
     if (m.$('[data-bdue]')) m.$('[data-bdue]').addEventListener('click', () => contactDue(DB.booking(id)));
     if (m.$('[data-bdpwa]')) m.$('[data-bdpwa]').addEventListener('click', () => dpLateWa(DB.booking(id)));
@@ -1945,7 +2034,7 @@ Terima kasih atas kesabarannya.`;
   function checkSalePay(s) {
     return new Promise((resolve) => {
       let res = false;
-      const m = modal({ title: `Cek pembayaran · ${NO(s)}`, size: 'lg', body: `
+      const m = modal({ guard: true, title: `Cek pembayaran · ${NO(s)}`, size: 'lg', body: `
         <div class="cp-grid">
           <div class="cp-proof">${s.proof ? `<a href="${s.proof}" target="_blank" rel="noopener" title="Perbesar"><img src="${s.proof}" alt="Bukti transfer"></a>` : '<div class="cp-noimg"><i class="fa-regular fa-image"></i> Bukti belum terlihat di perangkat ini</div>'}</div>
           <div class="cp-info">
@@ -2107,7 +2196,7 @@ ${pay}
     const staff = DB.staff().filter((u) => u.status !== 'nonaktif');
     let mode = S.shipMode(s) || 'ekspedisi', exp = H.EXPEDISI.includes(d.exp) ? d.exp : '';
     const rec = { name: d.recName || s.customer.name || '', phone: d.recPhone || s.customer.phone || '', addr: d.address || '-' };
-    const m = modal({ title: `Atur pengiriman · ${NO(s)}`, body: `
+    const m = modal({ guard: true, title: `Atur pengiriman · ${NO(s)}`, body: `
       <div class="field"><label>Cara pengiriman</label><div class="seg seg-2" id="shMode"><button type="button" data-m="ekspedisi"><i class="fa-solid fa-truck-fast"></i> Via ekspedisi</button><button type="button" data-m="kurir"><i class="fa-solid fa-motorcycle"></i> Dikirim langsung (staff toko)</button></div></div>
       <div id="shExp"><div class="field"><label>Ekspedisi <span class="req">*</span></label><div class="exp-pick" id="shExpPick">${H.EXPEDISI.map((x) => `<button type="button" data-exp="${esc(x)}">${esc(x)}</button>`).join('')}</div></div>
         <div class="field"><label for="shResi">No. resi <span class="req">*</span></label><input class="input" id="shResi" value="${esc(d.resi || '')}" placeholder="Contoh: JP1234567890" autocomplete="off" style="font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:.03em"></div></div>
@@ -2174,7 +2263,7 @@ ${pay}
   /* Isi ongkir hasil kesepakatan WhatsApp + catat pembayaran ongkir. Nota customer ikut berubah. */
   function salePay(s, done) {
     const bl0 = Svc.bill(s);
-    const m = modal({ title: `Perbarui nota ongkir · ${NO(s)}`, body: `
+    const m = modal({ guard: true, title: `Perbarui nota ongkir · ${NO(s)}`, body: `
       <p class="muted" style="font-size:13px;margin-bottom:12px">Isi sesuai kesepakatan dengan customer via WhatsApp. Ongkir dibayar terpisah dari total belanja, langsung ke admin.</p>
       <div class="field"><label>Ongkir antar disepakati (Rp)</label><input class="input" type="number" id="spOng" min="0" value="${bl0.ongkirSet ? bl0.ongkir : ''}" placeholder="Hasil chat WhatsApp"></div>
       <div class="svc-bill" id="spSum"></div>
@@ -2257,11 +2346,11 @@ ${pay}
       </div>
       ${s.proof ? `<div class="mini-sec"><h4>Bukti pembayaran</h4><img class="proof-img" src="${asset(s.proof)}" alt="Bukti"></div>` : ''}
       <div class="mini-sec"><h4>Riwayat</h4><ul class="timeline">${(s.history || []).slice().reverse().map((h) => `<li>${esc(h.text)}<small>${D.fmtDateTime(h.at)}</small></li>`).join('')}</ul></div>`,
-      foot: `${s.paymentStatus === 'paid' || saleDeliv(s) ? `<a class="btn btn-light" href="${url('invoice?id=' + s.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>` : ''}${UI.saleUnpaid(s) ? `<button class="btn btn-light" disabled title="Struk pembelian baru bisa dicetak setelah pembayaran lunas"><i class="fa-solid fa-print"></i> Struk (belum lunas)</button>` : `<button class="btn btn-light" data-ssvc="print" title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Struk</button>`}<button class="btn btn-wa" data-ssvc="contact"><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${acts.map(([k, ic, l, c]) => `<button class="btn ${c}" data-sact="${k}"><i class="fa-solid ${ic}"></i> ${l}</button>`).join('') || '<button class="btn btn-light" data-close>Tutup</button>'}` });
+      foot: `${s.paymentStatus === 'paid' || saleDeliv(s) ? `<a class="btn btn-light" href="${url('invoice?id=' + s.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>` : ''}${UI.saleUnpaid(s) ? `<button class="btn btn-light" disabled title="Struk pembelian baru bisa dicetak setelah pembayaran lunas"><i class="fa-solid fa-print"></i> Struk (belum lunas)</button>` : `<button class="btn btn-light" data-ssvc="print" title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Struk</button>`}<button class="btn btn-wa" data-ssvc="contact"><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${acts.map(([k, ic, l, c]) => { const lock = k === 'snext' && shipMissing(s); return `<button class="btn ${c}" data-sact="${k}" ${lock ? 'disabled' : ''} title="${lock ? 'Isi dulu data pengiriman (ekspedisi/kurir) lewat Atur pengiriman' : ''}"><i class="fa-solid ${ic}"></i> ${l}</button>`; }).join('') || '<button class="btn btn-light" data-close>Tutup</button>'}` });
     m.$$('[data-sact]').forEach((btn) => btn.addEventListener('click', () => { m.close(); runSale(btn.dataset.sact, id, done); }));
     m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-ssvc]'); if (!b) return; const cur = DB.sale(id);
       if (b.dataset.ssvc === 'contact') { contactSale(cur); return; }
-      if (b.dataset.ssvc === 'print') { UI.printStruk(cur, 'sale'); return; }
+      if (b.dataset.ssvc === 'print') { UI.reviewPrint('sale', cur, null, () => UI.printStruk(cur, 'sale')); return; }
       if (b.dataset.ssvc === 'pay') { m.close(); salePay(cur, () => { done && done(); saleModal(id, done); }); }
       if (b.dataset.ssvc === 'ship') { m.close(); saleShip(cur, () => { done && done(); saleModal(id, done); }); } });
   }
@@ -2364,5 +2453,5 @@ ${pay}
     e.preventDefault(); e.stopPropagation();
     UI.waCompose({ title: 'Kirim pesan WhatsApp', text: t, phone: u.pathname.replace(/\D/g, ''), waLabel: 'Buka WhatsApp' });
   }, true);
-  window.Admin = { dpLate, orderAlert, svcServer, ldFromServer, ldSaveServer, syncBookings, syncSales, syncOrders, settleModal, contactDue, contactBooking, ldContact, ldLink, rentVars, saleShipCell, salePayCell, saleShip, ldPickup, ldWaText, ldNotaText, ldNotify, svcSchedule, svcTag, svcLine, svcSection, svcEdit, svcPay, svcNotaSent, laundryModal, ldStruk, ldWa, ldPay, ldAdvance, ldItems, cleanupModal, me, isOwner, A, O, scanQR, openRef, init, relTime, presence, remindWa, remindCustomer, fineLines, groupMates, reminderText, remindedToday, refreshShell, pendingRequests, BK, bookingActions, runBooking, bookingModal, saleActions, runSale, saleModal, saleTag, saleLine, salePay, contactSale, saleVars, ledger, sisa, itemsText, custLink };
+  window.Admin = { dpLate, orderAlert, svcServer, ldFromServer, ldSaveServer, syncBookings, syncSales, syncOrders, settleModal, contactDue, contactBooking, ldContact, ldLink, rentVars, saleShipCell, salePayCell, saleShip, ldPickup, ldWaText, ldNotaText, ldNotify, svcSchedule, svcTag, svcLine, svcSection, svcEdit, svcPay, svcNotaSent, laundryModal, ldStruk, ldWa, ldPay, ldAdvance, ldItems, cleanupModal, me, isOwner, A, O, scanQR, openRef, init, relTime, presence, remindWa, remindCustomer, fineLines, groupMates, reminderText, remindedToday, refreshShell, pendingRequests, BK, bookingActions, runBooking, bookingModal, saleActions, runSale, saleModal, saleTag, saleLine, salePay, contactSale, saleVars, ledger, sisa, itemsText, custLink, ongkirFlag, ongkirMissing, shipMissing };
 })();

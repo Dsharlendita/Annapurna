@@ -1,18 +1,28 @@
 (function () {
   const { DB, Rules, D } = Ann; const { $, $$, esc, param, productCard, bindProductActions } = UI;
-  const state = { cat: param('cat') || 'all', q: param('q') || '', mode: window.CATALOG_MODE === 'buy' ? 'buy' : 'rent', sort: 'pop', start: (DB.trip() || {}).start || '', end: (DB.trip() || {}).end || '', only: false, brands: new Set(param('merek') ? [param('merek')] : []) };
+  /* Kategori: dulu single-select (satu kategori aktif), sekarang multi-select checkbox (sama seperti filter Merek) —
+     hasil produk adalah gabungan (union) dari semua kategori yang dicentang. Disimpan di URL sebagai daftar id
+     dipisah koma, mis. ?cat=tenda,carrier, supaya tautan lama yang hanya kirim satu id (?cat=tenda) tetap jalan. */
+  const state = { cats: new Set(param('cat') ? param('cat').split(',').filter(Boolean) : []), q: param('q') || '', mode: window.CATALOG_MODE === 'buy' ? 'buy' : 'rent', sort: 'pop', start: (DB.trip() || {}).start || '', end: (DB.trip() || {}).end || '', only: false, brands: new Set(param('merek') ? [param('merek')] : []) };
   /* Halaman Sewa (/katalog) dan Beli (/belanja) dipisah. Tautan lama katalog?mode=beli diarahkan ke /belanja. */
   if (param('mode') === 'beli' && state.mode !== 'buy') { location.replace(UI.url('belanja' + location.search.replace(/([?&])mode=beli&?/, '$1').replace(/[?&]$/, ''))); return; }
   $('#q').value = state.q;
 
   const cats = DB.categories();
-  document.addEventListener('change', (e) => { const b = e.target.closest('[data-brand]'); if (!b) return; if (b.checked) state.brands.add(b.dataset.brand); else state.brands.delete(b.dataset.brand); draw(); });
+  /* Merek & nama kategori digabung tanpa membedakan huruf besar/kecil */
+  const bk = (b) => String(b || '').trim().toLowerCase();
+  document.addEventListener('change', (e) => {
+    const b = e.target.closest('[data-brand]'); if (b) { if (b.checked) state.brands.add(b.dataset.brand); else state.brands.delete(b.dataset.brand); draw(); return; }
+    const c = e.target.closest('[data-cat]'); if (c) { if (c.checked) state.cats.add(c.dataset.cat); else state.cats.delete(c.dataset.cat); draw(); return; }
+  });
   function drawCats() {
-    const prods = DB.products().filter((p) => (state.mode === 'rent' ? p.rent : p.price));
-    const all = [{ id: 'all', name: 'Semua alat' }, ...cats];
-    $('#catList').innerHTML = all.map((c) => {
-      const n = c.id === 'all' ? prods.length : prods.filter((p) => p.cat === c.id).length;
-      return `<button class="${state.cat === c.id ? 'active' : ''}" data-cat="${c.id}"><span>${esc(c.name)}</span><small>${n}</small></button>`;
+    /* Jumlah item per kategori mengikuti filter Merek yang sedang aktif (tapi tidak mengikuti kategori lain yang
+       sudah dicentang, supaya tetap kelihatan berapa hasil kalau kategori itu ikut dicentang/dilepas). */
+    const modeProds = DB.products().filter((p) => (state.mode === 'rent' ? p.rent : p.price));
+    const withBrand = state.brands.size ? modeProds.filter((p) => [...state.brands].some((x) => bk(x) === bk(p.brand))) : modeProds;
+    $('#catList').innerHTML = cats.map((c) => {
+      const n = withBrand.filter((p) => p.cat === c.id).length;
+      return `<label class="check"><input type="checkbox" data-cat="${c.id}" ${state.cats.has(c.id) ? 'checked' : ''}> ${esc(c.name)} <small>${n}</small></label>`;
     }).join('');
   }
   /* Katalog ditampilkan bertahap (12 barang dulu) supaya halaman tidak terlalu panjang di HP */
@@ -24,14 +34,17 @@
     $('#pageTitle').textContent = state.mode === 'buy' ? 'Belanja Alat Outdoor' : 'Sewa Alat Outdoor';
     $('#crumbNow').textContent = state.mode === 'buy' ? 'Belanja Alat' : 'Sewa Alat';
     drawCats();
-    let list = DB.products().filter((p) => (state.mode === 'rent' ? p.rent : p.price));
-    if (state.cat !== 'all') list = list.filter((p) => p.cat === state.cat);
-    /* Merek digabung tanpa membedakan huruf besar/kecil ("EIGER" = "Eiger") */
-    const bk = (b) => String(b || '').trim().toLowerCase();
-    const brandsHere = []; list.forEach((p) => { const b = String(p.brand || '').trim(); if (b && !brandsHere.some((x) => bk(x) === bk(b))) brandsHere.push(b); }); brandsHere.sort((a, b) => a.localeCompare(b, 'id'));
-    [...state.brands].forEach((b) => { if (!brandsHere.some((x) => bk(x) === bk(b))) state.brands.delete(b); });
-    $('#brandBox').hidden = brandsHere.length < 2;
-    $('#brandList').innerHTML = brandsHere.map((b) => `<label class="check"><input type="checkbox" data-brand="${esc(b)}" ${[...state.brands].some((x) => bk(x) === bk(b)) ? 'checked' : ''}> ${esc(b)} <small>${list.filter((p) => bk(p.brand) === bk(b)).length}</small></label>`).join('');
+    const brandPool = DB.products().filter((p) => (state.mode === 'rent' ? p.rent : p.price));
+    let list = brandPool;
+    /* Gabungan (union) dari semua kategori yang dicentang; tidak dicentang sama sekali = semua kategori */
+    if (state.cats.size) list = list.filter((p) => state.cats.has(p.cat));
+    /* Pilihan Merek ditampilkan selalu berdasarkan SELURUH katalog (mode sewa/beli), bukan hasil yang sudah
+       disaring kategori — supaya daftar merek tidak hilang/berubah-ubah saat kategori tertentu dipilih.
+       Jumlah di tiap merek tetap mengikuti kategori yang aktif, seperti semula. */
+    const allBrands = []; brandPool.forEach((p) => { const b = String(p.brand || '').trim(); if (b && !allBrands.some((x) => bk(x) === bk(b))) allBrands.push(b); }); allBrands.sort((a, b) => a.localeCompare(b, 'id'));
+    [...state.brands].forEach((b) => { if (!allBrands.some((x) => bk(x) === bk(b))) state.brands.delete(b); });
+    $('#brandBox').hidden = allBrands.length < 2;
+    $('#brandList').innerHTML = allBrands.map((b) => `<label class="check"><input type="checkbox" data-brand="${esc(b)}" ${[...state.brands].some((x) => bk(x) === bk(b)) ? 'checked' : ''}> ${esc(b)} <small>${list.filter((p) => bk(p.brand) === bk(b)).length}</small></label>`).join('');
     if (state.brands.size) { const want = [...state.brands].map(bk); list = list.filter((p) => want.includes(bk(p.brand))); }
     const q = state.q;
     const found = UI.searchProducts(list, q); list = found.list;
@@ -43,7 +56,8 @@
     if (state.sort === 'rate') list.sort((a, b) => b.rating - a.rating);
     if (state.sort === 'pop' && !(q && found.mode === 'name')) list.sort((a, b) => b.reviews - a.reviews);
 
-    const catName = state.cat === 'all' ? '' : ` di kategori ${(cats.find((c) => c.id === state.cat) || {}).name}`;
+    const catNames = [...state.cats].map((id) => (cats.find((c) => c.id === id) || {}).name).filter(Boolean);
+    const catName = catNames.length ? ` di kategori ${catNames.join(', ')}` : '';
     $('#resultInfo').innerHTML = `Menampilkan <strong>${list.length}</strong> alat${catName}${state.brands.size ? ` merek ${esc([...state.brands].join(', '))}` : ''}${q ? ` untuk “${esc(state.q)}”` : ''}${found.mode === 'related' ? ' <span class="muted">· tidak ada nama alat yang cocok, menampilkan alat yang berkaitan</span>' : ''}${hasDates ? ` · tanggal ${D.fmtRange(state.start, state.end)}` : ''}`;
     const full = list; list = list.slice(0, limit);
     $('#grid').innerHTML = list.length ? list.map((p) => {
@@ -58,16 +72,17 @@
     let mb = $('#moreBox'); if (!mb) { $('#grid').insertAdjacentHTML('afterend', '<div class="more-wrap" id="moreBox"></div>'); mb = $('#moreBox'); }
     mb.innerHTML = full.length > list.length ? `<button type="button" class="btn btn-light" id="loadMore"><i class="fa-solid fa-chevron-down"></i> Muat lebih banyak <small class="muted">(${list.length} dari ${full.length})</small></button>` : '';
     const lm = $('#loadMore'); lm && lm.addEventListener('click', () => { limit += PAGE; draw(true); });
-    const r = $('#resetF'); r && r.addEventListener('click', () => { state.cat = 'all'; state.q = ''; $('#q').value = ''; draw(); });
+    const r = $('#resetF'); r && r.addEventListener('click', () => { state.cats.clear(); state.q = ''; $('#q').value = ''; draw(); });
     const u = new URL(location.href);
     ['cat', 'q', 'mode'].forEach((k) => u.searchParams.delete(k));
-    if (state.cat !== 'all') u.searchParams.set('cat', state.cat);
+    if (state.cats.size) u.searchParams.set('cat', [...state.cats].join(','));
     if (state.q) u.searchParams.set('q', state.q);
     if (state.mode === 'buy') u.searchParams.set('mode', 'beli');
     history.replaceState(null, '', u);
   }
 
-  $('#catList').addEventListener('click', (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; state.cat = b.dataset.cat; draw(); closeF(); });
+  /* Reset Semua: hapus seluruh filter Kategori & Merek sekaligus */
+  const resetAll = $('#resetAllFilters'); resetAll && resetAll.addEventListener('click', () => { state.cats.clear(); state.brands.clear(); draw(); });
   /* Tombol Sewa / Beli sekarang berupa tautan ke halaman masing-masing */
   $('#sort').addEventListener('change', (e) => { state.sort = e.target.value; draw(); });
   let t; $('#q').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { state.q = e.target.value.trim(); draw(); }, 180); });

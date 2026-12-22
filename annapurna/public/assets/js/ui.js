@@ -40,7 +40,29 @@
     setTimeout(() => { t.style.transition = '.3s'; t.style.opacity = '0'; t.style.transform = 'translateY(-8px)'; setTimeout(() => t.remove(), 300); }, 3200);
   }
 
-  function modal({ title, body, foot, size, onOpen, locked }) {
+  /* Tampilan DD/MM/YYYY (format Indonesia) untuk <input type="date">: browser merender teks field tanggal
+     memakai format lokalenya sendiri (mis. MM/DD/YYYY di Chrome berlocale Inggris) dan ini tidak bisa diatur
+     dari halaman. Nilai asli (ISO, dipakai untuk disimpan / dikirim ke server) tidak berubah sama sekali —
+     hanya lapisan tampilan: teks bawaan field disembunyikan, lalu ditimpa dengan teks DD/MM/YYYY di atasnya. */
+  function maskDateInputs(root) {
+    (root || document).querySelectorAll('input[type="date"]:not([data-dmy])').forEach((inp) => {
+      inp.setAttribute('data-dmy', '1');
+      const wrap = document.createElement('span'); wrap.className = 'dmy-wrap';
+      inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+      const disp = document.createElement('span'); disp.className = 'dmy-disp'; wrap.appendChild(disp);
+      /* Samakan ukuran teks & posisi dengan field aslinya (beberapa halaman memakai ukuran input berbeda-beda).
+         .dmy-disp sendiri posisinya sudah ditutup penuh lewat CSS (.dmy-disp); di sini cuma menyamakan
+         font & padding kiri teks supaya pas sejajar dengan isian input aslinya. */
+      const cs = getComputedStyle(inp);
+      disp.style.font = cs.font || `${cs.fontSize} ${cs.fontFamily}`;
+      disp.style.paddingLeft = cs.paddingLeft;
+      disp.style.background = cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : '#fff';
+      const render = () => { disp.textContent = inp.value ? D.fmtDateNumeric(inp.value) : ''; disp.classList.toggle('empty', !inp.value); };
+      inp.addEventListener('input', render); inp.addEventListener('change', render);
+      render();
+    });
+  }
+  function modal({ title, body, foot, size, onOpen, locked, guard }) {
     const m = document.createElement('div');
     m.className = 'modal';
     m.setAttribute('role', 'dialog');
@@ -51,21 +73,31 @@
       <div class="modal-head"><h3 id="${tid}">${title}</h3>${locked ? '' : '<button class="icon-btn" data-close aria-label="Tutup"><i class="fa-solid fa-xmark"></i></button>'}</div>
       <div class="modal-body">${body}</div>${foot ? `<div class="modal-foot">${foot}</div>` : ''}</div>`;
     document.body.appendChild(m);
+    maskDateInputs(m);
     const prevFocus = document.activeElement;
     const close = () => { m.classList.remove('open'); document.removeEventListener('keydown', onKey); setTimeout(() => m.remove(), 200); document.body.style.overflow = ''; prevFocus && prevFocus.focus && prevFocus.focus(); };
     const isTop = () => { const all = document.querySelectorAll('.modal'); return all[all.length - 1] === m; };
+    /* guard: modal input data (Kasir, Catat Barang Keluar, Barang Kembali, dll. yang butuh banyak field) tidak boleh
+       tertutup gara-gara klik backdrop atau tombol Escape, supaya data yang sudah diisi tidak hilang & tidak perlu
+       diisi ulang dari nol. Beda dari `locked` (dipakai untuk alur wajib bertahap seperti selesai-laundry): tombol X
+       di header dan tombol apa pun ber-atribut [data-close] (mis. "Batal") tetap berfungsi seperti biasa. */
+    const closeAllowed = !locked && !guard;
     const onKey = (e) => {
       if (!isTop()) return;
-      if (e.key === 'Escape') { close(); return; }
+      if (e.key === 'Escape') { if (closeAllowed) close(); return; }
       if (e.key === 'Tab') { /* fokus tidak keluar dari jendela */
         const f = [...m.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter((x) => x.offsetParent !== null);
         if (!f.length) return; const first = f[0], last = f[f.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
       }
     };
-    m.addEventListener('click', (e) => { if (!locked && (e.target === m || e.target.closest('[data-close]'))) close(); });
-    document.addEventListener('keydown', (e) => { if (locked && e.key === 'Tab') onKey(e); });
-    if (!locked) document.addEventListener('keydown', onKey);
+    m.addEventListener('click', (e) => { if (e.target.closest('[data-close]') || (closeAllowed && e.target === m)) close(); });
+    /* Saran datalist (Merek/Kondisi/Label/Atribut, dll.) adalah popup bawaan browser yang tidak ikut pindah saat
+       area modal di-scroll (bug lama di banyak browser), jadi kelihatan "nyangkut" mengambang di atas konten lain.
+       Satu-satunya cara menutupnya: lepas fokus dari kotaknya begitu modal ini di-scroll. */
+    const scrollEl = m.querySelector('.modal-body');
+    if (scrollEl) scrollEl.addEventListener('scroll', () => { const a = document.activeElement; if (a && a.hasAttribute('list') && m.contains(a)) a.blur(); }, { passive: true });
+    document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     requestAnimationFrame(() => { m.classList.add('open'); const f = m.querySelector('input,select,textarea'); if (f) f.focus(); });
     const api = { el: m, close, $: (s) => m.querySelector(s), $$: (s) => Array.from(m.querySelectorAll(s)) };
@@ -77,6 +109,9 @@
       let done = false;
       const m = modal({
         title,
+        /* confirmBox dengan input teks (mis. alasan pembatalan): dianggap "modal input data" juga, supaya ketikan
+           tidak hilang karena klik backdrop tanpa sengaja. Konfirmasi polos (tanpa input) tetap bisa ditutup bebas. */
+        guard: !!input,
         body: `<p style="color:var(--ink-2)">${text}</p>${input ? `<div class="field" style="margin:14px 0 0"><label>${input.label}</label>${input.type === 'number' ? `<input class="input" type="number" min="0" id="cfInput" value="${esc(input.value || '')}" placeholder="${esc(input.placeholder || '')}">` : `<textarea class="textarea" id="cfInput" placeholder="${esc(input.placeholder || '')}">${esc(input.value || '')}</textarea>`}<span class="error hidden" id="cfErr">${input.error || 'Wajib diisi.'}</span></div>` : ''}`,
         foot: `<button class="btn btn-light" data-close>${cancel}</button><button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="cfOk">${ok}</button>`,
       });
@@ -96,7 +131,72 @@
     });
   }
 
+  /* Proteksi form halaman penuh (bukan popup) dari kehilangan data tak sengaja: selama ada perubahan yang belum
+     disimpan, tombol kembali / tutup tab / navigasi keluar akan memicu konfirmasi bawaan browser ("Perubahan belum
+     disimpan, yakin ingin keluar?"). root: elemen yang diawasi perubahan inputnya (biasanya form/kontainer halaman).
+     Panggil .markClean() setelah data berhasil dimuat ulang / disimpan, supaya tidak menganggap halaman "kotor". */
+  function unsavedGuard(root, opts) {
+    opts = opts || {};
+    let dirty = false;
+    const saveBtn = opts.saveSelector ? root.querySelector(opts.saveSelector) : null;
+    let badge = null;
+    /* Lapisan tambahan selain peringatan bawaan browser (beforeunload): (1) highlight tombol simpan + badge
+       melayang "Ada perubahan belum disimpan" supaya kelihatan JELAS selama belum disimpan (tidak cuma pas
+       mau keluar halaman), (2) konfirmasi kita sendiri saat klik tautan navigasi (mis. menu sidebar) selagi
+       masih ada perubahan, karena dialog bawaan browser gampang diabaikan / tidak kelihatan jelas. */
+    const setBadge = (on) => {
+      if (on && !badge) {
+        badge = document.createElement('div');
+        badge.className = 'unsaved-badge';
+        badge.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> Ada perubahan belum disimpan';
+        document.body.appendChild(badge);
+      } else if (!on && badge) { badge.remove(); badge = null; }
+    };
+    const applyUI = () => {
+      setBadge(dirty);
+      if (saveBtn) saveBtn.classList.toggle('unsaved-hl', dirty);
+      opts.onChange && opts.onChange(dirty);
+    };
+    const markDirty = () => { if (!dirty) { dirty = true; applyUI(); } };
+    root.addEventListener('input', markDirty);
+    root.addEventListener('change', markDirty);
+    const onBefore = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; return ''; } };
+    window.addEventListener('beforeunload', onBefore);
+    const onNavClick = (e) => {
+      if (!dirty) return;
+      const a = e.target.closest('a[href]');
+      if (!a || a.target === '_blank' || a.hasAttribute('download') || a.closest('.modal')) return;
+      const href = a.getAttribute('href') || '';
+      if (!href || href === '#' || href.startsWith('javascript:')) return;
+      e.preventDefault(); e.stopPropagation();
+      confirmBox({ title: 'Ada perubahan belum disimpan', text: 'Perubahan yang belum disimpan di halaman ini akan hilang kalau kamu pindah sekarang. Tetap pindah tanpa menyimpan?', ok: 'Ya, pindah tanpa simpan', danger: true })
+        .then((ok) => { if (ok) { dirty = false; destroy(); location.href = a.href; } });
+    };
+    document.addEventListener('click', onNavClick, true);
+    const destroy = () => { root.removeEventListener('input', markDirty); root.removeEventListener('change', markDirty); window.removeEventListener('beforeunload', onBefore); document.removeEventListener('click', onNavClick, true); setBadge(false); if (saveBtn) saveBtn.classList.remove('unsaved-hl'); };
+    return {
+      isDirty: () => dirty,
+      markClean: () => { if (dirty) { dirty = false; applyUI(); } },
+      destroy,
+    };
+  }
+
   const pill = (group, key) => { const s = (STATUS[group] || {})[key] || { label: key, tone: 'gray' }; return `<span class="pill ${s.tone}">${s.label}</span>`; };
+  /* Pill status pembayaran KHUSUS booking (sewa) — lewat Rules.paymentLabel() supaya kata "DP" tidak muncul
+     kalau booking-nya dibayar Lunas di muka (payment_option = 'full'). Dipakai menggantikan pill('payment', ...)
+     di mana pun yang menampilkan status pembayaran booking (bukan penjualan/laundry). */
+  const paymentPill = (b) => { const s = Rules.paymentLabel(b); return `<span class="pill ${s.tone}">${s.label}</span>`; };
+  /* Metode bayar yang SEBENARNYA dipakai customer (bank/QRIS tujuan transfer yang dipilih di halaman
+     pembayaran), bukan label generik "Transfer / QRIS" yang cuma placeholder dari booking.method
+     (diisi sekali waktu booking dibuat, sebelum customer benar-benar bayar). Diambil dari payment
+     ter-verifikasi (b.payments[].via) atau, kalau belum diverifikasi, dari bukti yang sedang dicek
+     (b.proofMeta.bank) — keduanya sudah dikirim server dari Payment.bank_name. Dipakai di admin
+     (Detail Booking) & customer (invoice/struk) supaya sama-sama menampilkan metode yang benar. */
+  function actualMethod(b) {
+    const pick = (via) => { if (!via) return null; if (/qris/i.test(via)) return 'QRIS'; if (/tunai|kasir|dicatat|admin/i.test(via)) return via; return `Transfer — ${via}`; };
+    const dp = (b.payments || []).find((p) => p.type === 'DP') || (b.payments || [])[0];
+    return pick(dp && dp.via) || pick(b.proofMeta && b.proofMeta.bank) || b.method || '-';
+  }
   const stars = (r, count) => {
     let h = '';
     for (let i = 1; i <= 5; i++) h += `<i class="fa-${r >= i ? 'solid fa-star' : r >= i - .5 ? 'solid fa-star-half-stroke' : 'regular fa-star'}"></i>`;
@@ -492,7 +592,7 @@
     /* Label: kiri atas = otomatis dari data (Terlaris / Hampir habis / Rating Tertinggi); kanan atas = pilihan admin (Baru / Premium / Rekomendasi / Promo) */
     const ab = DB.autoBadge(p, mode); const AB_IC = { terlaris: 'fa-fire', hampir: 'fa-hourglass-half', rating: 'fa-star', penuh: 'fa-ban' };
     const autoB = ab ? `<span class="pc-badge auto ${ab.key}" title="${esc(ab.title)}"><i class="fa-solid ${AB_IC[ab.key]}"></i> ${ab.label}</span>` : '';
-    const badge = autoB + (p.badge ? `<span class="pc-badge adm ${String(p.badge).toLowerCase()}">${esc(p.badge)}</span>` : '');
+    const badge = autoB + (p.badge ? `<span class="pc-badge adm" style="background:${DB.badgeColor(p.badge)};color:${DB.contrastText(DB.badgeColor(p.badge))}">${esc(p.badge)}</span>` : '');
     const cat = (DB.categories().find((c) => c.id === p.cat) || {}).name || '';
     const price = mode === 'buy' ? `<strong>${priceText(p)}</strong>` : `<strong>${rupiah(p.rent)}</strong><small>/ malam</small>`;
     const info = DB.hasVariant(p) ? `<i class="fa-solid fa-ruler"></i> ${esc(variantInfo(p))}`
@@ -1077,18 +1177,24 @@
   const cdSpan = (iso, kind) => { setTimeout(cdTick, 0); return `<span class="cd" data-deadline="${iso}" data-expire="${kind || ''}">${cdText(new Date(iso) - Date.now())}</span>`; };
   /* Batas pengembalian: tanggal kembali pukul jam batas (mis. 22.00) */
   const returnDeadline = (b) => new Date(`${b.end}T${(DB.settings().returnTime || '22:00')}:00`);
-  let cdReloading = false;
   function cdTick() {
     document.querySelectorAll('.cd[data-deadline]').forEach((el) => {
       const left = new Date(el.dataset.deadline) - Date.now();
-      el.textContent = cdText(left);
       el.classList.toggle('warn', left > 0 && left <= 30 * 60e3 && left > 10 * 60e3);
       el.classList.toggle('crit', left > 0 && left <= 10 * 60e3);
       el.classList.toggle('over', left <= 0);
-      if (left <= 0 && el.dataset.expire === 'pay' && !cdReloading) {
-        cdReloading = true; el.textContent = 'Waktu habis';
-        let n = 0; try { n = DB.expireUnpaid(); } catch (e) { /* abaikan */ }
-        if (n) { toast('Batas waktu pembayaran habis. Pesanan dibatalkan otomatis.', 'err'); setTimeout(() => location.reload(), 1500); }
+      /* Dulu di titik ini langsung memanggil DB.expireUnpaid() (membatalkan + notifikasi + reload dari data
+         lokal) setiap elemen ini terdeteksi sudah lewat waktu. Itu balapan dengan jadwal pembatalan resmi
+         di server (tiap 15 menit): selama status lokal & server belum sama-sama final, sinkronisasi berkala
+         (denyut) bisa mengembalikan status ke "belum dibatalkan", lalu tiap detik cdTick() menganggap waktu
+         sudah habis lagi dan mengulang proses dari awal — notifikasi & reload berulang-ulang di Pesanan Saya.
+         Sekarang begitu waktu habis, elemen ini cukup ditandai (data-timeup, sekali per elemen) dan tampilkan
+         keterangan "menunggu diproses sistem"; pembatalan & notifikasi sesungguhnya tetap terjadi dari server,
+         dan halaman mengikuti lewat sinkronisasi berkala tanpa reload paksa di sini. */
+      if (left <= 0 && el.dataset.expire === 'pay') {
+        if (!el.dataset.timeup) { el.dataset.timeup = '1'; el.textContent = 'Waktu habis — menunggu pembatalan otomatis'; }
+      } else {
+        el.textContent = cdText(left);
       }
     });
   }
@@ -1545,6 +1651,24 @@
   }
   /* kind: 'rent' | 'sale' | 'laundry'. mm kosong = ukuran dari Konfigurasi → Nota & Struk */
   function printAny(x, mm) { const id = String(x.id || ''); if (/^DRY/.test(id) || x.no && /^DRY/.test(x.no)) return ldStruk(x, mm); return printStruk(x, /^RNT/.test(id) ? 'rent' : 'sale', mm); }
+
+  /* ===== Review struk sebelum cetak (admin/kasir) =====
+     Dipakai di semua jenis transaksi berstruk (Rental, Penjualan/Toko & Laundry) lewat satu titik bersama ini, supaya
+     staff tidak langsung mencetak begitu transaksi selesai diinput: dicek dulu isinya (no. order, tanggal, operator,
+     penyewa/pembeli, kontak, skema sewa, item & harga, total, DP/pembayaran, sisa tagihan, status bayar) — persis sama
+     dengan isi struk fisik nantinya, karena dipakai juga builder yang sama (Printer.rentSaleDoc / laundryDoc, preview: true).
+     "Kembali / Edit" hanya menutup jendela (kembali ke form transaksi, tidak ada yang tercetak). "Cetak Struk Sekarang"
+     baru menjalankan onConfirm (fungsi cetak sesungguhnya + urusan lain mis. menandai langkah wajib di kasir laundry). */
+  function reviewPrint(kind, x, mm, onConfirm) {
+    mm = +mm || DB.receiptCfg().paper;
+    const html = kind === 'laundry' ? window.Printer.laundryDoc(x, mm, { preview: true }) : window.Printer.rentSaleDoc(x, kind, mm, { preview: true });
+    const m = modal({ title: '<i class="fa-solid fa-receipt"></i> Review struk sebelum cetak', size: 'md', guard: true, body: `
+      <p class="muted" style="margin:0 0 10px;font-size:13.5px">Periksa dulu kebenaran data di bawah ini (nama, item, harga, status bayar) sebelum struk benar-benar dicetak, supaya tidak salah cetak / kertas terbuang.</p>
+      <div style="max-height:min(60vh,520px);overflow:auto">${html}</div>`,
+      foot: `<button type="button" class="btn btn-light" id="rvBack"><i class="fa-solid fa-arrow-left"></i> Kembali / Edit</button><button type="button" class="btn btn-primary" id="rvGo"><i class="fa-solid fa-print"></i> Cetak Struk Sekarang</button>` });
+    m.$('#rvBack').addEventListener('click', () => m.close());
+    m.$('#rvGo').addEventListener('click', () => { m.close(); onConfirm(); });
+  }
   /* Gambar INVOICE PENJUALAN (PNG): desain sama dengan nota sewa & laundry (logo, stempel, QR, tabel, ringkasan) */
   async function saleCanvas(s) {
     const st = DB.settings(); const Svc = window.Ann.Svc;
@@ -1750,6 +1874,14 @@
     return `<div class="chg-sec"><h5>Perubahan barang</h5>${ch.map((c) => { const [tone, l] = st[c.status] || ['gray', c.status]; const d = +c.diff || 0;
       return `<div class="chg-row"><div class="chg-main"><b>${c.qty}× ${esc(c.fromName)}</b> <i class="fa-solid fa-arrow-right"></i> <b>${esc(c.toName)}</b><small>${D.fmtDateTime(c.at)}${c.reason ? ' · ' + esc(c.reason) : ''}${c.note ? ' · ' + esc(c.note) : ''}</small></div>
         <span class="pill ${tone} plain">${l}</span><span class="chg-diff ${c.status === 'disetujui' ? (d >= 0 ? 'up' : 'down') : 'off'}">${d >= 0 ? '+' : '−'}${rupiah(Math.abs(d))}${c.status === 'menunggu' ? '<small>belum dihitung</small>' : c.status === 'ditolak' ? '<small>tidak dihitung</small>' : ''}</span></div>`; }).join('')}</div>`;
+  }
+  /* ---------- Ringkasan perpanjangan sewa untuk nota & struk ---------- */
+  function extensionsHtml(b) {
+    const ex = (b.extensions || []); if (!ex.length) return '';
+    const st = { disetujui: ['green', 'Disetujui'], menunggu: ['amber', 'Menunggu persetujuan'], ditolak: ['red', 'Ditolak'] };
+    return `<div class="chg-sec"><h5>Perpanjangan sewa</h5>${ex.map((x) => { const [tone, l] = st[x.status] || ['gray', x.status];
+      return `<div class="chg-row"><div class="chg-main"><b>${D.fmtDate(x.from, true)}</b> <i class="fa-solid fa-arrow-right"></i> <b>${D.fmtDate(x.to, true)}</b> (+${x.days} hari)<small>${D.fmtDateTime(x.at)}${x.reason ? ' · ' + esc(x.reason) : ''}</small></div>
+        <span class="pill ${tone} plain">${l}</span><span class="chg-diff ${x.status === 'disetujui' ? 'up' : 'off'}">+${rupiah(x.cost)}${x.status === 'menunggu' ? '<small>belum dihitung</small>' : x.status === 'ditolak' ? '<small>tidak dihitung</small>' : ''}</span></div>`; }).join('')}</div>`;
   }
   /* Catatan layanan antar: aturan resmi tetap ambil & kembali di toko, pengantaran hanya lewat konsultasi admin */
   /* Kotak bantuan: (1) tanya pengantaran ke admin, (2) pertanyaan lain → Asisten Trip (instan) atau chat admin */
@@ -2030,7 +2162,7 @@
   document.addEventListener('click', (e) => { const b = e.target.closest('[data-pw-toggle]'); if (b) eyeSet(b, b.previousElementSibling && b.previousElementSibling.type === 'password'); });
   document.addEventListener('reset', (e) => e.target.querySelectorAll && e.target.querySelectorAll('[data-pw-toggle]').forEach((b) => eyeSet(b, false)), true);
 
-  window.UI = { varSelect, refundTitle, refundVia, ldNotaCanvas, canvasToPDF, avatar, initials, buyModal, cdSpan, cdText, returnDeadline, $, $$, esc, asset, url, param, safeNext, toast, modal, confirmBox, pill, stars, Cart, quickRent, quickBuy, sizePicker, firstAvailSize, durHint, fillTrip, defaultTrip, variantInfo, printStruk, ldStruk, printAny, saleUnpaid, receiptPaper: () => DB.receiptCfg().paper, idField, idBind, idRead, saleCanvas, waCompose, changeModal, notifMenu, notifCenter, tripBar, tripModal, tripDefault, orderTracker, productCard, bindProductActions, validate, isEmail, isPhone, fileToDataURL, uploadImage, priceText, downloadCSV, exportExcel, exportPDF, elementToPDF, runExport, bindExport, exportButtons, loadScript, reviewModal, searchProducts, dateGuard, pickNote, forgotOldLink, forgotOldPw, durationChips, tierText, waLink, waContact, refundFields, refundBind, refundRead, refundText, refundPayload, copyText, REFUND_BANKS, sendPreview, pendingPay, pendingPayHtml, helpLine, fineLines, billOf, tagihanCanvas, changeInfo, changesHtml, delivNote, activeOrders, notaCanvas, serverLogout, moneyInput, cropImage, paginateScan: () => pgScan(), BASE };
+  window.UI = { varSelect, refundTitle, refundVia, ldNotaCanvas, canvasToPDF, avatar, initials, buyModal, cdSpan, cdText, returnDeadline, $, $$, esc, asset, url, param, safeNext, toast, modal, confirmBox, pill, paymentPill, actualMethod, stars, Cart, quickRent, quickBuy, sizePicker, firstAvailSize, durHint, fillTrip, defaultTrip, variantInfo, printStruk, ldStruk, printAny, reviewPrint, saleUnpaid, receiptPaper: () => DB.receiptCfg().paper, idField, idBind, idRead, saleCanvas, waCompose, changeModal, notifMenu, notifCenter, tripBar, tripModal, tripDefault, orderTracker, productCard, bindProductActions, validate, isEmail, isPhone, fileToDataURL, uploadImage, priceText, downloadCSV, exportExcel, exportPDF, elementToPDF, runExport, bindExport, exportButtons, loadScript, reviewModal, searchProducts, dateGuard, pickNote, forgotOldLink, forgotOldPw, durationChips, tierText, waLink, waContact, refundFields, refundBind, refundRead, refundText, refundPayload, copyText, REFUND_BANKS, sendPreview, pendingPay, pendingPayHtml, helpLine, fineLines, billOf, tagihanCanvas, changeInfo, changesHtml, extensionsHtml, delivNote, activeOrders, notaCanvas, serverLogout, moneyInput, cropImage, paginateScan: () => pgScan(), maskDateInputs, unsavedGuard, BASE };
 })();
 
 /* Kolom angka (stok, jumlah, harga): saat diklik isinya terseleksi, dan 0 di depan otomatis hilang saat diketik (9 → 9, bukan 09) */

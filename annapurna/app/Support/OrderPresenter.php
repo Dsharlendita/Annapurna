@@ -112,6 +112,7 @@ class OrderPresenter
             // Di server, denda (ReturnController) & biaya perpanjangan/ganti sudah ditambahkan ke total_amount.
             'total' => max(0, (int) $b->total_amount - $settle),
             'dp' => (int) $b->dp_amount,
+            'paymentOption' => $b->payment_option ?: 'dp',
             'fine' => $fine,
             'discount' => $b->discount_amount > 0 ? ['amount' => (int) $b->discount_amount, 'reason' => $b->discount_reason] : null,
             'settleDisc' => $settle > 0 ? ['amount' => $settle, 'reason' => $b->settle_disc_reason] : null,
@@ -127,6 +128,7 @@ class OrderPresenter
             'address' => $b->customer_address ?? '',
             'notes' => $b->notes ?? '',
             'idType' => $b->guarantee_type,
+            'idName' => $b->guarantee_name,
             'payments' => self::payments($b->payments),
             'refunds' => $b->refund && $b->refund->status === 'selesai'
                 ? [array_filter(array_merge([

@@ -13,12 +13,14 @@
   const st = DB.settings();
   const RC = DB.receiptCfg(); /* ukuran kertas & template struk: Konfigurasi → Nota & Struk */
   const ALT = RC.paper === 80 ? 58 : 80;
+  /* Halaman penuh (bukan popup): peringatkan bila keluar/kembali saat transaksi kasir belum disimpan. */
+  const guard = UI.unsavedGuard($('#kBill'));
 
   const S = {
     mode: 'rent', q: '', cat: '',
     pickup: 'now', start: T, end: D.addDays(T, 1),
     items: [], // { key, kind, refId, size, sizes, qty }
-    name: '', phone: '', idType: 'KTP', note: '',
+    name: '', phone: '', idType: 'KTP', idName: '', note: '',
     disc: 0, payOpt: 'lunas', method: 'Tunai', received: 0,
     /* Sewa: layanan tambahan (dibayar bersama transaksi, tidak masuk total sewa)
        svcMode: '' | 'antar' | 'pasang' (bongkar pasang) | 'pasang_saja' | 'bongkar_saja' */
@@ -113,7 +115,7 @@
   /* Laundry "Lain-lain": nama barang & harga diisi manual (harga minimal dari Owner, default Rp5.000) */
   function ldOther(edit) {
     const OT = DB.laundryOther(); const min = Math.max(0, +OT.minPrice || 0); const cur = edit || { name: '', price: min, qty: 1 };
-    const m = modal({ title: edit ? 'Ubah barang laundry lain-lain' : `Laundry ${esc(OT.name)}`, body: `
+    const m = modal({ guard: true, title: edit ? 'Ubah barang laundry lain-lain' : `Laundry ${esc(OT.name)}`, body: `
       <p class="muted" style="font-size:13px;margin:0 0 12px">${esc(OT.note || 'Barang di luar daftar harga.')} Harga minimal <b>${rupiah(min)}</b> per barang.</p>
       <div class="field"><label for="loName">Nama barang <span class="req">*</span></label><input class="input" id="loName" value="${esc(cur.name)}" placeholder="Contoh: Sarung tangan gunung" maxlength="60" autocomplete="off"></div>
       <div class="ld-other-sug">${['Sarung tangan', 'Topi / kupluk', 'Buff / masker', 'Tas pinggang', 'Gaiter', 'Hammock'].map((x) => `<button type="button" class="chip" data-sug="${esc(x)}">${esc(x)}</button>`).join('')}</div>
@@ -249,7 +251,8 @@
         ${S.mode === 'buy' ? '<p class="muted kb-opt-note"><i class="fa-solid fa-circle-info"></i> Untuk penjualan, nama &amp; WhatsApp <b>boleh dikosongkan</b> (pelanggan umum). Isi bila invoice ingin dikirim ke WhatsApp customer.</p>' : ''}
         <div class="grid-2"><div class="field"><label>Nama ${S.mode === 'buy' ? '<span class="opt">(opsional)</span>' : '<span class="req">*</span>'}</label><input class="input" id="kName" value="${esc(S.name)}" placeholder="${S.mode === 'buy' ? 'Pelanggan umum' : 'Nama customer'}"></div>
         <div class="field"><label>No. WhatsApp ${S.mode === 'buy' ? '<span class="opt">(opsional)</span>' : '<span class="req">*</span>'}</label><input class="input" id="kPhone" value="${esc(S.phone)}" placeholder="08xxxxxxxxxx" inputmode="tel"></div></div>
-        ${S.mode === 'rent' ? UI.idField('kId', S.idType) : ''}
+        ${S.mode === 'rent' ? `${UI.idField('kId', S.idType)}
+        <div class="field"><label for="kIdName">Nama identitas <span class="req">*</span></label><input class="input" id="kIdName" value="${esc(S.idName)}" placeholder="Nama sesuai kartu identitas yang dititipkan" maxlength="150"><span class="hint">Nama sesuai KTP / kartu yang dititipkan (khusus rental), supaya mudah dicari saat barang dikembalikan.</span></div>` : ''}
         <div class="field"><label>Catatan <span class="opt">(opsional)</span></label><input class="input" id="kNote" value="${esc(S.note)}" placeholder="${isLd() ? 'Contoh: noda lumpur di bagian bawah tenda' : 'Contoh: ambil jam 4 sore'}"></div>
       </div>
       <div class="kb-sec"><h4>Pembayaran</h4>
@@ -291,7 +294,12 @@
     const t = totals();
     S.name = $('#kName').value.trim(); S.phone = $('#kPhone').value.trim(); S.note = $('#kNote').value.trim();
     const optCust = S.mode === 'buy'; /* penjualan: nama & WA opsional · sewa & laundry: wajib */
-    if (S.mode === 'rent') { const r = UI.idRead($('#kBill'), 'kId'); if (!r.ok) return; S.idType = r.value; }
+    if (S.mode === 'rent') {
+      const r = UI.idRead($('#kBill'), 'kId'); if (!r.ok) return; S.idType = r.value;
+      const idNameEl = $('#kIdName'); S.idName = idNameEl ? idNameEl.value.trim().replace(/\s+/g, ' ') : '';
+      if (S.idName.length < 2) { if (idNameEl) { idNameEl.classList.add('err'); idNameEl.focus(); } toast('Isi nama identitas (nama sesuai kartu yang dititipkan).', 'err'); return; }
+      if (idNameEl) idNameEl.classList.remove('err');
+    }
     if (!optCust && S.name.length < 2) { toast(`Nama customer wajib diisi untuk ${isLd() ? 'laundry' : 'sewa'}.`, 'err'); $('#kName').classList.add('err'); $('#kName').focus(); return; }
     if (optCust && S.name && S.name.length < 2) { toast('Nama terlalu pendek. Kosongkan saja bila pelanggan umum.', 'err'); $('#kName').focus(); return; }
     if ((!optCust || S.phone) && !UI.isPhone(S.phone)) { toast(optCust ? 'Nomor WhatsApp tidak valid. Kosongkan bila tidak ada. Contoh: 081234567890.' : `No. WhatsApp wajib diisi untuk ${isLd() ? 'laundry' : 'sewa'}. Contoh: 081234567890.`, 'err'); $('#kPhone').classList.add('err'); $('#kPhone').focus(); return; }
@@ -365,7 +373,7 @@
       return;
     }
     const lns = t.L.map((x) => Object.assign({ kind: x.it.kind, refId: x.it.refId, name: x.r.name, img: x.r.img, qty: x.it.qty, pricePerDay: x.r.unit, tiers: x.r.tiers, components: x.r.components }, x.r.size ? { size: x.r.size } : {}));
-    const b = { id: DB.nextId('RNT', DB.bookings()), customer, userEmail: '', method: S.method, delivery: 'ambil', notes: S.note, idType: S.idType, channel: 'offline', kasir, createdAt: D.nowStamp(),
+    const b = { id: DB.nextId('RNT', DB.bookings()), customer, userEmail: '', method: S.method, delivery: 'ambil', notes: S.note, idType: S.idType, idName: S.idName, channel: 'offline', kasir, createdAt: D.nowStamp(),
       items: lns, start: S.start, end: S.end, days: days(), deposit: 0, subtotal: t.sub, total: t.sub, dp: Math.round(t.sub * st.dpPercent / 100), fine: 0,
       ...(t.disc ? { discount: { code: discReason() || 'KASIR', reason: discReason(), type: S.dType === 'pct' ? 'persen' : 'nominal', value: +S.dVal || 0, fixed: t.disc, amount: t.disc } } : {}),
       status: 'dikonfirmasi', paymentStatus: t.payNow >= t.total ? 'lunas' : 'dp_paid',
@@ -400,6 +408,7 @@
       delivery_mode: S.svcMode || 'ambil',
       notes: S.note || null,
       guarantee_type: S.idType || null,
+      guarantee_name: S.idName || null,
       discount_amount: t.disc || 0,
       discount_reason: t.disc ? (discReason() || 'Diskon kasir') : null,
       items: lns.map((it) => ({
@@ -443,8 +452,9 @@
     else done(DB.booking(b.id), 'rent');
   }
 
-  /* Struk thermal 58/80 mm: dipindah ke UI.printStruk (dipakai juga di Detail booking, penjualan & halaman nota) */
-  const printStruk = (x, kind, mm) => UI.printStruk(x, kind, mm);
+  /* Struk thermal 58/80 mm: dipindah ke UI.printStruk (dipakai juga di Detail booking, penjualan & halaman nota).
+     Review struk dulu (UI.reviewPrint) sebelum benar-benar tercetak — staf bisa cek data / batal & kembali ke form. */
+  const printStruk = (x, kind, mm) => UI.reviewPrint(kind, x, mm, () => UI.printStruk(x, kind, mm));
   async function done(x, kind) {
     const k = x.kasir || {};
     await Ann.Share.ensure(x);
@@ -492,7 +502,7 @@
     const sync = () => { m.$('#stPrint').classList.toggle('done', step.print); m.$('#stWa').classList.toggle('done', step.wa);
       ['#kNew', '#kOpenLd'].forEach((id) => { m.$(id).disabled = !ok(); m.$(id).title = ok() ? '' : 'Cetak struk dan kabari customer dulu'; });
       m.$('#ldLockNote').hidden = ok(); m.$('#ldSkip').hidden = ok(); };
-    m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-pr]'); if (b) { Admin.ldStruk(DB.laundryOrder(o.id), +b.dataset.pr); step.print = true; sync(); } });  /* ldStruk mencatat receiptPrintedAt */
+    m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-pr]'); if (b) Admin.ldStruk(DB.laundryOrder(o.id), +b.dataset.pr, () => { step.print = true; sync(); }); });
     m.$('#ldWaBtn').addEventListener('click', () => Admin.ldContact(DB.laundryOrder(o.id), { title: `Kabari customer · ${o.no}`, logText: 'Customer dikabari via WhatsApp (laundry diterima)', patch: () => ({ notifiedReceivedAt: D.nowStamp() }), onSent: () => { step.wa = true; sync(); } }));
     const finish = (toLaundry) => { m.close(); if (toLaundry) location.href = UI.url('admin/laundry?id=' + o.id); else $('#kQ').focus(); };
     m.$('#kNew').addEventListener('click', () => { if (ok()) finish(false); });
@@ -508,7 +518,7 @@
     sync(); toast(`Laundry ${o.no} tersimpan.`);
   }
   /* Kosongkan transaksi: barang, customer, diskon, pembayaran. Jenis (sewa/jual) & tanggal tetap. */
-  function reset() { Object.assign(S, { items: [], name: '', phone: '', idType: 'KTP', note: '', disc: 0, received: 0, dpAmt: null, dOpen: false, dVal: '', dType: 'rp', dReason: '', dText: '', payOpt: isLd() ? 'nanti' : 'lunas', method: 'Tunai', q: '', svcMode: '', svcTents: 1, svcOngkir: 0, svcAddr: '', ldEst: '' }); if ($('#kQ')) $('#kQ').value = ''; draw(); }
+  function reset() { guard.markClean(); Object.assign(S, { items: [], name: '', phone: '', idType: 'KTP', idName: '', note: '', disc: 0, received: 0, dpAmt: null, dOpen: false, dVal: '', dType: 'rp', dReason: '', dText: '', payOpt: isLd() ? 'nanti' : 'lunas', method: 'Tunai', q: '', svcMode: '', svcTents: 1, svcOngkir: 0, svcAddr: '', ldEst: '' }); if ($('#kQ')) $('#kQ').value = ''; draw(); }
 
   /* ---------- Event ---------- */
   function draw() { drawCats(); drawDates(); drawGrid(); drawBill(); }

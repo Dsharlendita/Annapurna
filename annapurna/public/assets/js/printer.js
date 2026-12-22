@@ -100,17 +100,23 @@
   }
 
   /* ---------- Status bayar untuk cap besar di struk ---------- */
-  /* Sewa: lunas / dp / none (belum bayar). Pembelian: lunas / unpaid. Laundry: lunas / unpaid. */
+  /* Sewa: lunas / dp / verifying (bukti sudah diunggah, menunggu admin cek) / none (belum bayar sama sekali).
+     Pembelian: lunas / verifying / unpaid. Laundry: lunas / unpaid.
+     'verifying' dibedakan dari 'none': dulu disamakan jadi "[BELUM BAYAR]" padahal customer sudah upload
+     bukti, cuma belum dicek admin — dua keadaan yang beda dan membingungkan kalau distempel sama. */
   function payState(x, kind) {
     const { Rules, Laundry } = window.Ann;
     if (kind === 'laundry') return Laundry.paid(x) >= Laundry.total(x) ? 'lunas' : 'unpaid';
     const paid = Rules.paidTotal(x), tot = +x.total || 0;
-    if (kind === 'sale') return x.paymentStatus === 'paid' || paid >= tot ? 'lunas' : 'unpaid';
-    return paid >= tot ? 'lunas' : paid > 0 ? 'dp' : 'none';
+    if (kind === 'sale') return x.paymentStatus === 'paid' || paid >= tot ? 'lunas' : window.UI && UI.pendingPay(x) ? 'verifying' : 'unpaid';
+    if (paid >= tot) return 'lunas';
+    if (paid > 0) return 'dp';
+    return window.UI && UI.pendingPay(x) ? 'verifying' : 'none';
   }
   function stampText(x, kind, T) {
-    const s = payState(x, kind); T = Object.assign({ stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', stampUnpaid: 'BELUM LUNAS' }, T || {});
-    if (kind === 'rent') return s === 'lunas' ? T.stampLunas : s === 'dp' ? T.stampDp : T.stampNone;
+    const s = payState(x, kind); T = Object.assign({ stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', stampVerifying: 'PEMBAYARAN BELUM DIVERIFIKASI', stampUnpaid: 'BELUM LUNAS' }, T || {});
+    if (kind === 'rent') return s === 'lunas' ? T.stampLunas : s === 'dp' ? T.stampDp : s === 'verifying' ? T.stampVerifying : T.stampNone;
+    if (kind === 'sale') return s === 'lunas' ? T.stampLunas : s === 'verifying' ? T.stampVerifying : T.stampUnpaid;
     if (kind === 'laundry') return s === 'lunas' ? T.stampLunas : T.stampUnpaid;
     return T.stampLunas;
   }
@@ -143,6 +149,9 @@
     L.push('===', '*No. nota: {no_nota}*', (kind === 'laundry' ? 'Diterima' : 'Tanggal') + ': {tanggal}');
     if (kind === 'laundry') L.push('Est. selesai: {estimasi}', 'Diambil: {tgl_ambil}');
     L.push('Kasir: {kasir}', '---', (kind === 'laundry' ? 'Pelanggan' : 'Customer') + ': {nama}', 'No. WA: {no_wa}');
+    /* Identitas jaminan: khusus Rental (barang harus kembali, jadi butuh jaminan & pencocokan identitas saat
+       barang dikembalikan). Baris otomatis tidak dicetak bila datanya kosong (lihat renderTpl). */
+    if (kind === 'rent') L.push('Jenis identitas: {jenis_identitas}', 'Nama identitas: {nama_identitas}');
     if (kind === 'rent') L.push('Tgl sewa: {tgl_sewa}', 'Lama sewa: {lama}', 'Kembali maks.: {tgl_kembali} {jam_kembali}');
     L.push('*Status bayar: {status_bayar}*', '===', '{rincian}', '{pembayaran}', '{stempel}');
     if (kind !== 'laundry') L.push('{layanan}'); else L.push('Catatan: {catatan}');
@@ -200,7 +209,10 @@
     const items = (x.items || []).map((i) => { const unit = isRent ? Rules.lineUnit(i, x.days) : +i.price || 0; return { name: i.name, qty: +i.qty || 0, unit, sum: (+i.qty || 0) * unit }; });
     const qty = items.reduce((a, i) => a + i.qty, 0);
     const stamp = stampText(x, kind, T);
-    const method = k.method || x.method || '';
+    /* k.method = metode yang diisi manual staff di kasir (kalau ada, dianggap paling akurat).
+       Selain itu pakai UI.actualMethod(x): bank/QRIS yang sungguh-sungguh dipakai customer saat bayar
+       (bukan x.method, yang cuma placeholder generik dari saat booking dibuat). */
+    const method = k.method || (window.UI && UI.actualMethod(x)) || x.method || '';
     const pays = (x.payments || []).filter((p) => +p.amount);
     const sisa = Math.max(0, x.total - paid);
     const V = Object.assign(storeVars(st, T), {
@@ -208,6 +220,7 @@
       nama: (x.customer || {}).name || '-', no_wa: (x.customer || {}).phone || (isRent ? '-' : ''), status_bayar: stamp, metode: method,
       subtotal: rupiah(x.subtotal), total: rupiah(x.total), dibayar: rupiah(paid), sisa: rupiah(sisa), jumlah_barang: `${qty} pcs`,
       tgl_sewa: isRent ? D.fmtRange(x.start, x.end) : '', lama: isRent ? x.days + ' malam' : '', tgl_kembali: isRent ? D.fmtDate(x.end) : '', jam_kembali: isRent ? String(st.returnTime || '22:00').replace(':', '.') : '',
+      jenis_identitas: isRent ? (x.idType || '') : '', nama_identitas: isRent ? (x.idName || '') : '',
       catatan: x.notes || x.note || '', pesan_penutup: T.footer || '',
     });
     const BL = {

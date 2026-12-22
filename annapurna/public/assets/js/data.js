@@ -20,6 +20,15 @@
     const d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso);
     return `${d.getDate()} ${(long ? BULAN_PANJANG : BULAN)[d.getMonth()]} ${d.getFullYear()}`;
   };
+  /* Format tanggal numerik Indonesia (DD/MM/YYYY) — dipakai untuk menampilkan ulang <input type="date">
+     (yang teksnya dirender browser memakai format lokal, mis. MM/DD/YYYY, tanpa bisa diatur dari halaman).
+     Tidak dipakai untuk penyimpanan: nilai yang dikirim/disimpan tetap ISO (YYYY-MM-DD). */
+  const fmtDateNumeric = (iso) => {
+    if (!iso) return '';
+    const d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso);
+    if (isNaN(d)) return '';
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  };
   const fmtDateTime = (iso) => {
     if (!iso) return '-';
     const d = new Date(iso);
@@ -387,8 +396,8 @@
        footerRent / footerSale = kunci lama, tetap dibaca bila template belum pernah disimpan. */
     receipt: { paper: 58,
       /* Yang diatur Owner hanya kop & bagian bawah. waSrc: phone | whatsapp | custom (waCustom) | off. Bagian tengah struk selalu dari sistem. */
-      rent: { title: '', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', showTerms: false, showSign: false, stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', footer: 'Bawa struk ini & kartu identitas saat mengembalikan barang. Sewa bersih, kembali kotor? Biar kami yang membersihkan.' },
-      sale: { title: '', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', stampLunas: 'LUNAS', footer: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' },
+      rent: { title: '', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', showTerms: false, showSign: false, stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', stampVerifying: 'PEMBAYARAN BELUM DIVERIFIKASI', footer: 'Bawa struk ini & kartu identitas saat mengembalikan barang. Sewa bersih, kembali kotor? Biar kami yang membersihkan.' },
+      sale: { title: '', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', stampLunas: 'LUNAS', stampVerifying: 'PEMBAYARAN BELUM DIVERIFIKASI', stampUnpaid: 'BELUM LUNAS', footer: 'Barang yang sudah dibeli tidak dapat ditukar kecuali cacat produksi.' },
       laundry: { title: 'LAUNDRY OUTDOOR EQUIPMENT', showAddress: true, showHours: false, waSrc: 'phone', waCustom: '', headNote: '', showIg: true, showTiktok: false, showEmail: false, thanks: 'Terima kasih!', showTerms: true, showSign: true, stampLunas: 'LUNAS', stampUnpaid: 'BELUM LUNAS', footer: 'Simpan struk ini untuk pengambilan.' } }, // approve = minta persetujuan owner · auto = langsung · off = nonaktif
     /* ---------- Layanan tambahan ----------
        Tarif jasa tenda per unit (di luar ongkir). Ongkir antar/jemput tidak punya tarif tetap:
@@ -545,6 +554,12 @@
       { name: 'Cukup', rentable: true, tone: 'amber' },
       { name: 'Tidak layak pakai', rentable: false, tone: 'red' },
     ],
+    badges: [
+      { name: 'Baru', color: '#1f4d2f' },
+      { name: 'Premium', color: '#9e9e9e' },
+      { name: 'Rekomendasi', color: '#9e9e9e' },
+      { name: 'Promo', color: '#c0392b' },
+    ],
     financeCats: {
       in: ['Pendapatan Lainnya', 'Jasa Laundry', 'Jasa Tenda (Bongkar/Pasang)', 'Ongkir Antar Jemput', 'Jasa Cuci / Servis Alat', 'Sewa Lapak / Event'],
       out: ['Wifi / Internet', 'Listrik & Air', 'Gaji Staff', 'Sewa Tempat', 'Promosi', 'Operasional', 'Keperluan Usaha Lainnya', 'Deterjen & Kebutuhan Laundry', 'Bensin Antar-Jemput Sewa', 'Kebutuhan Rental Lainnya', 'Perawatan Alat', 'Perbaikan Barang', 'Kemasan Barang Jual', 'Pembelian Barang'],
@@ -589,40 +604,40 @@
   const T_TAIL = '\n\nNota digital: {link_nota}\nAlamat toko: {alamat_toko} ({jam_buka}). Terima kasih!';
   const LD_TAIL = '\n\n{rincian}\n\nNota digital: {link_nota}\n\nTerima kasih,\n{nama_toko}';
   const WA_TPL = [
-    { key: 'sale_nota', group: 'Penjualan', title: 'Kirim invoice penjualan', when: 'Penjualan → Detail → Hubungi customer',
+    { key: 'sale_nota', group: 'Penjualan', title: 'Kirim invoice penjualan', when: 'Transaksi Penjualan → Detail → Hubungi customer',
       vars: ['nama', 'no_nota', 'tanggal', 'rincian', 'total', 'dibayar', 'sisa', 'pengiriman', 'link_nota'],
       def: 'Halo {nama}, berikut invoice pembelian dari {nama_toko}.\n\n*INVOICE {no_nota}*\nTanggal: {tanggal}\n{rincian}\n\n{pengiriman}\n\nInvoice digital: {link_nota}\nTerima kasih!' },
-    { key: 'sale_ready', group: 'Penjualan', title: 'Pesanan siap diambil di toko', when: 'Penjualan → Tandai siap diambil (ambil di toko)',
+    { key: 'sale_ready', group: 'Penjualan', title: 'Pesanan siap diambil di toko', when: 'Transaksi Penjualan → Tandai siap diambil (ambil di toko)',
       vars: ['nama_depan', 'no_nota', 'rincian', 'link_nota'],
       def: 'Halo Kak {nama_depan}, pesanan *{no_nota}* sudah siap diambil di toko {nama_toko} ({alamat_toko}, {jam_buka}).\n\n{rincian}\n\nTunjukkan nomor pesanan ini saat mengambil ya.\nNota digital: {link_nota}' },
-    { key: 'sale_thanks', group: 'Penjualan', title: 'Terima kasih & minta ulasan', when: 'Penjualan → Serahkan barang (opsional)',
+    { key: 'sale_thanks', group: 'Penjualan', title: 'Terima kasih & minta ulasan', when: 'Transaksi Penjualan → Serahkan barang (opsional)',
       vars: ['nama_depan', 'no_nota', 'link_nota'],
       def: 'Terima kasih Kak {nama_depan} sudah belanja di {nama_toko}! Pesanan *{no_nota}* sudah diserahkan.\n\nKalau berkenan, beri ulasan untuk barangnya ya, sangat membantu kami: {link_nota}' },
     { key: 'kasir_sale', group: 'Penjualan', title: 'Setelah transaksi jual di kasir', when: 'Kasir → Jual → Transaksi tersimpan',
       vars: ['nama', 'no_nota', 'total', 'dibayar', 'metode', 'rincian', 'link_nota'],
       def: 'Halo {nama}, terima kasih sudah berbelanja di {nama_toko}.\nNo. invoice: {no_nota}\n{rincian}\nDibayar {dibayar} ({metode})\n\nInvoice digital: {link_nota}' },
-    { key: 'ship_exp', group: 'Penjualan', title: 'Pesanan dikirim via ekspedisi', when: 'Penjualan → Atur pengiriman (ekspedisi) → Simpan',
+    { key: 'ship_exp', group: 'Penjualan', title: 'Pesanan dikirim via ekspedisi', when: 'Transaksi Penjualan → Atur pengiriman (ekspedisi) → Simpan',
       vars: ['nama', 'no_nota', 'ekspedisi', 'resi', 'penerima', 'alamat', 'link_nota'],
       def: 'Halo {nama}, pesanan *{no_nota}* dari {nama_toko} sudah dikirim via *{ekspedisi}*.\nNo. resi: *{resi}*\nPenerima: {penerima}\nAlamat: {alamat}\n\nStatus pengiriman bisa dicek di aplikasi / website {ekspedisi} memakai nomor resi di atas.\nInvoice: {link_nota}\nTerima kasih!' },
-    { key: 'ship_kurir', group: 'Penjualan', title: 'Pesanan diantar langsung staff toko', when: 'Penjualan → Atur pengiriman (dikirim langsung) → Simpan',
+    { key: 'ship_kurir', group: 'Penjualan', title: 'Pesanan diantar langsung staff toko', when: 'Transaksi Penjualan → Atur pengiriman (dikirim langsung) → Simpan',
       vars: ['nama', 'no_nota', 'pengantar', 'hp_pengantar', 'penerima', 'alamat', 'link_nota'],
       def: 'Halo {nama}, pesanan *{no_nota}* dari {nama_toko} sedang diantar langsung oleh staff kami.\nPengantar: *{pengantar}* ({hp_pengantar})\nPenerima: {penerima}\nAlamat: {alamat}\n\nMohon pastikan ada yang menerima di alamat ya. Invoice: {link_nota}\nTerima kasih!' },
-    { key: 'rent_due', group: 'Rental', title: 'Tagih sisa pembayaran sewa', when: 'Booking → Tagih sisa / Dashboard → Sisa pembayaran belum diterima',
+    { key: 'rent_due', group: 'Rental', title: 'Tagih sisa pembayaran sewa', when: 'Transaksi Rental → Tagih sisa / Dashboard → Sisa pembayaran belum diterima',
       vars: ['nama_depan', 'no_nota', 'sisa', 'rincian', 'link_nota'],
       def: 'Halo Kak {nama_depan}, kami dari {nama_toko} mengingatkan sisa pembayaran sewa *{no_nota}* sebesar *{sisa}* belum kami terima.\n\n{rincian}\n\nPembayaran bisa transfer ke rekening toko / QRIS, lalu kirim bukti transfer di chat ini ya.\nNota digital: {link_nota}\nTerima kasih!' },
     { key: 'kasir_rent', group: 'Rental', title: 'Setelah transaksi sewa di kasir', when: 'Kasir → Sewa → Transaksi tersimpan',
       vars: ['nama', 'no_nota', 'total', 'dibayar', 'metode', 'tgl_sewa', 'tgl_kembali', 'jam_kembali', 'link_nota'],
       def: 'Halo {nama}, terima kasih sudah menyewa di {nama_toko}.\nNo. nota: {no_nota}\nTotal: {total} · dibayar {dibayar} ({metode})\nSewa: {tgl_sewa}, kembali paling lambat {tgl_kembali} pukul {jam_kembali} WIB\n\nNota digital: {link_nota}' },
-    { key: 'rent_booking', group: 'Rental', title: 'Kirim nota booking', when: 'Booking Rental → Detail → Hubungi customer',
+    { key: 'rent_booking', group: 'Rental', title: 'Kirim nota booking', when: 'Transaksi Rental → Detail → Hubungi customer',
       vars: ['nama_depan', 'no_nota', 'rincian', 'tgl_sewa', 'tgl_ambil', 'tgl_kembali', 'jam_kembali', 'lama', 'status', 'sisa', 'link_nota'],
       def: 'Halo Kak {nama_depan}, berikut nota booking *{no_nota}* dari {nama_toko}.\n\n*Rincian sewa*\n{rincian}\n\nPeriode: {tgl_sewa} ({lama})\nAmbil: {tgl_ambil} · kembali paling lambat {tgl_kembali} pukul {jam_kembali} WIB\nStatus: {status}' + T_TAIL },
-    { key: 'rent_reminder', group: 'Rental', title: 'Pengingat pengembalian', when: 'Booking / Barang Keluar & Kembali → Ingatkan',
+    { key: 'rent_reminder', group: 'Rental', title: 'Pengingat pengembalian', when: 'Transaksi Rental / Barang Keluar & Kembali → Ingatkan',
       vars: ['nama_depan', 'no_nota', 'tgl_kembali', 'jam_kembali', 'rincian', 'sisa', 'link_nota'],
       def: 'Halo Kak {nama_depan}, kami dari {nama_toko} mengingatkan bahwa sewa *{no_nota}* jadwal pengembaliannya *{tgl_kembali}*, paling lambat pukul {jam_kembali} WIB.\n\n*Nota sewa*\n{rincian}' + T_TAIL },
-    { key: 'rent_fine', group: 'Rental', title: 'Tagih denda keterlambatan', when: 'Booking Rental → Tagih denda',
+    { key: 'rent_fine', group: 'Rental', title: 'Tagih denda keterlambatan', when: 'Transaksi Rental → Tagih denda',
       vars: ['nama_depan', 'no_nota', 'tgl_kembali', 'jam_kembali', 'terlambat', 'denda', 'total_bayar', 'rincian', 'link_nota'],
       def: 'Halo Kak {nama_depan}, kami dari {nama_toko}. Sewa *{no_nota}* seharusnya dikembalikan *{tgl_kembali}* paling lambat pukul {jam_kembali} WIB, dan sekarang sudah *terlambat {terlambat} malam*. Mohon segera dikembalikan ke toko ya.\n\n*Nota sewa*\n{rincian}' + T_TAIL },
-    { key: 'svc_nota', group: 'Rental', title: 'Nota layanan antar / jasa tenda diperbarui', when: 'Booking → Layanan → Simpan nota layanan',
+    { key: 'svc_nota', group: 'Rental', title: 'Nota layanan antar / jasa tenda diperbarui', when: 'Transaksi Rental → Layanan → Simpan nota layanan',
       vars: ['nama', 'no_nota', 'rincian', 'link_nota'],
       def: 'Halo {nama}, nota {no_nota} sudah kami perbarui.\n{rincian}\n\nNota: {link_nota}' },
     { key: 'staff_pw', group: 'Staff', title: 'Info login & kata sandi staff', when: 'Manajemen Staff → Tambah staff / Buat kata sandi baru → Kirim ke WhatsApp',
@@ -640,16 +655,16 @@
     { key: 'ld_diterima', group: 'Laundry', title: 'Laundry diterima', when: 'Kasir → Laundry tersimpan / Hubungi customer (status Diterima)',
       vars: ['nama', 'no_nota', 'estimasi', 'rincian', 'link_nota'],
       def: 'Halo {nama}, laundry Anda telah kami terima. Untuk estimasi selesainya di hari {estimasi}, tapi akan kami kabari lagi ya.' + LD_TAIL },
-    { key: 'ld_dicuci', group: 'Laundry', title: 'Laundry sedang dicuci', when: 'Laundry → Hubungi customer (status Dicuci)',
+    { key: 'ld_dicuci', group: 'Laundry', title: 'Laundry sedang dicuci', when: 'Transaksi Laundry → Hubungi customer (status Dicuci)',
       vars: ['nama', 'no_nota', 'estimasi', 'rincian', 'link_nota'],
       def: 'Halo {nama}, laundry Anda sedang kami cuci. Estimasi selesai {estimasi}, nanti kami kabari begitu sudah siap ya.' + LD_TAIL },
-    { key: 'ld_siap', group: 'Laundry', title: 'Laundry siap diambil', when: 'Laundry → Tandai siap diambil',
+    { key: 'ld_siap', group: 'Laundry', title: 'Laundry siap diambil', when: 'Transaksi Laundry → Tandai siap diambil',
       vars: ['nama', 'no_nota', 'rincian', 'link_nota', 'alamat_toko', 'jam_buka'],
       def: 'Halo {nama}, cucian Anda sudah selesai dan siap diambil di toko {nama_toko} ({alamat_toko}, {jam_buka}). Jangan lupa tunjukkan nota ini saat mengambil ya.' + LD_TAIL },
-    { key: 'ld_selesai', group: 'Laundry', title: 'Laundry sudah diambil', when: 'Laundry → Hubungi customer (status Selesai)',
+    { key: 'ld_selesai', group: 'Laundry', title: 'Laundry sudah diambil', when: 'Transaksi Laundry → Hubungi customer (status Selesai)',
       vars: ['nama', 'no_nota', 'rincian', 'link_nota'],
       def: 'Halo {nama}, terima kasih sudah mempercayakan laundry perlengkapan outdoor Anda ke {nama_toko}. Sampai jumpa di petualangan berikutnya!' + LD_TAIL },
-    { key: 'ld_dibatalkan', group: 'Laundry', title: 'Laundry dibatalkan', when: 'Laundry → Hubungi customer (status Dibatalkan)',
+    { key: 'ld_dibatalkan', group: 'Laundry', title: 'Laundry dibatalkan', when: 'Transaksi Laundry → Hubungi customer (status Dibatalkan)',
       vars: ['nama', 'no_nota', 'rincian'],
       def: 'Halo {nama}, laundry {no_nota} dibatalkan. Silakan hubungi kami bila ada pertanyaan.' + LD_TAIL },
   ];
@@ -1124,7 +1139,7 @@
   }
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => { if (syncPending.size) syncFlush(true); });
   /* Gabungkan produk dari server dengan data lokal: kolom katalog dari server, unit fisik & riwayat tetap lokal */
-  const SRV_PRODUCT_KEYS = ['name', 'cat', 'img', 'rent', 'rent3', 'rent5', 'price', 'cost', 'stock', 'rating', 'reviews', 'cond', 'badge', 'featured', 'active', 'minDays', 'brand', 'sku', 'color', 'material', 'weight', 'dimension', 'includes', 'desc', 'specs', 'attrs', 'variant', 'deposit', 'minStock', 'serviceEvery', 'wash'];
+  const SRV_PRODUCT_KEYS = ['name', 'cat', 'img', 'rent', 'rent3', 'rent5', 'price', 'cost', 'stock', 'rating', 'reviews', 'cond', 'badge', 'featured', 'active', 'minDays', 'brand', 'sku', 'color', 'material', 'weight', 'dimension', 'includes', 'desc', 'specs', 'attrs', 'specsExtra', 'variant', 'deposit', 'minStock', 'serviceEvery', 'wash'];
   function mergeServerProducts(list, scope) {
     const old = {}; read('products', PRODUCTS).forEach((p) => { old[p.id] = p; });
     return list.map((sp) => {
@@ -1310,7 +1325,7 @@
       const base = SETTINGS.receipt; const r = DB.settings().receipt || {};
       const pick = (k, legacy) => { const o = Object.assign({}, base[k], r[k] && typeof r[k] === 'object' ? r[k] : (legacy != null ? { footer: legacy } : {}));
         if (r[k] && r[k].waSrc == null && r[k].showStorePhone === false) o.waSrc = 'off'; /* kunci lama */
-        ['stampLunas', 'stampDp', 'stampNone', 'stampUnpaid'].forEach((f) => { if (base[k][f]) o[f] = base[k][f]; }); /* tulisan cap status: dari sistem */
+        ['stampLunas', 'stampDp', 'stampNone', 'stampVerifying', 'stampUnpaid'].forEach((f) => { if (base[k][f]) o[f] = base[k][f]; }); /* tulisan cap status: dari sistem */
         delete o.text; return o; };
       return { paper: +r.paper === 80 ? 80 : 58, rent: pick('rent', r.footerRent), sale: pick('sale', r.footerSale), laundry: pick('laundry') };
     },
@@ -1354,6 +1369,21 @@
     get COND_LIST() { return condList().map((c) => c.name); },
     conditions: condList,
     condRentable,
+    /* Daftar label produk: {name, color}. Warna bebas (hex), dipilih sendiri lewat color picker di form barang.
+       Entri lama (string polos, atau {name, tone} dari revisi sebelum ini) dibaca ulang jadi warna abu-abu netral / padanan terdekat. */
+    badges: () => {
+      const TONE_HEX = { green: '#1f4d2f', blue: '#1e4f8a', amber: '#9a6508', red: '#c0392b', gray: '#9e9e9e' };
+      return (read('settings', SETTINGS).badges || SETTINGS.badges).map((b) => {
+        if (typeof b === 'string') return { name: b, color: '#9e9e9e' };
+        if (b.color) return { name: b.name, color: b.color };
+        return { name: b.name, color: TONE_HEX[b.tone] || '#9e9e9e' };
+      });
+    },
+    badgeColor: (name) => { const b = DB.badges().find((x) => x.name.toLowerCase() === String(name || '').toLowerCase()); return b ? b.color : '#9e9e9e'; },
+    /* Pilih warna teks (hitam/putih) otomatis berdasarkan terang-gelapnya warna background, biar selalu kebaca jelas */
+    contrastText: (hex) => { const h = String(hex || '').replace('#', ''); if (h.length !== 6) return '#fff';
+      const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b2 = parseInt(h.slice(4, 6), 16);
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b2) / 255; return lum > 0.6 ? '#1b1b1b' : '#fff'; },
     condTone: (name) => (condList().find((x) => x.name === name) || { tone: 'gray' }).tone,
     attributes: (all) => (read('settings', SETTINGS).attributes || []).filter((a) => all || a.active !== false),
     attrsForCat: (cat) => (read('settings', SETTINGS).attributes || []).filter((a) => a.active !== false && (!(a.cats || []).length || a.cats.includes(cat))),
@@ -2168,6 +2198,23 @@
   const minsNow = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
   const jam = (s, d) => String(s || d).replace(':', '.');
   const Rules = {
+    /* ---------- Label status pembayaran booking yang sadar opsi bayar (DP vs Lunas di muka) ----------
+       STATUS.payment generik ('dp_paid' → "DP Lunas", 'dp_verifying' → "DP Sedang Diverifikasi") dibuat
+       jaman cuma ada alur DP. Sekarang ada opsi "Bayar Lunas" (payment_option = 'full'): booking begitu
+       diverifikasi SEHARUSNYA langsung masuk status 'lunas' (bukan 'dp_paid') dari server — tapi untuk
+       jaga-jaga data lama / jalur lain yang mungkin belum konsisten, helper ini tetap menyesuaikan kata
+       "DP" → "Lunas"/"Pembayaran" setiap kali ketemu payment_option === 'full', supaya label di mana pun
+       dipakai (Detail Booking, daftar booking, nota, invoice, struk) selalu sinkron dengan opsi bayar
+       yang sebenarnya dipilih customer. Dipakai lewat Rules.paymentLabel(booking), bukan pill('payment', ...)
+       langsung, untuk booking (bukan penjualan/laundry — keduanya tidak punya konsep DP). */
+    paymentLabel(b) {
+      const key = (b && b.paymentStatus) || 'unpaid';
+      const full = !!(b && b.paymentOption === 'full');
+      const base = (STATUS.payment[key] || { label: key, tone: 'gray' });
+      if (!full) return base;
+      const SWAP = { dp_verifying: 'Pembayaran Sedang Diverifikasi', dp_paid: 'Lunas' };
+      return SWAP[key] ? { label: SWAP[key], tone: base.tone } : base;
+    },
     /* ---------- Jam pesan & tanggal ambil ----------
        Lewat jam pesan malam (lateOrderTime, 20.00): tanggal ambil bawaan BESOK, hari ini masih boleh dipilih sampai toko tutup.
        Lewat jam tutup (returnTime, 22.00): tanggal hari ini dikunci. Server memeriksa ulang (App\Support\PickupWindow). */
@@ -2301,7 +2348,8 @@
       b.subtotal = itemsSubtotal(b.items, b.days);
       if (b.discount) b.discount.amount = b.discount.type === 'persen' ? Math.round(b.subtotal * b.discount.value / 100) : Math.min(b.discount.fixed || b.discount.amount, b.subtotal);
       b.total = b.subtotal - (b.discount ? b.discount.amount : 0) - (b.settleDisc ? +b.settleDisc.amount || 0 : 0) + (b.fine || 0);
-      if (!Rules.paidTotal(b)) b.dp = Math.round((b.total - (b.fine || 0) + (b.settleDisc ? +b.settleDisc.amount || 0 : 0)) * DB.settings().dpPercent / 100);
+      /* Booking dengan opsi Lunas (Full Payment, bukan DP): DP = total, tidak ada sisa saat ambil barang */
+      if (!Rules.paidTotal(b)) b.dp = b.paymentOption === 'full' ? b.total : Math.round((b.total - (b.fine || 0) + (b.settleDisc ? +b.settleDisc.amount || 0 : 0)) * DB.settings().dpPercent / 100);
       return b;
     },
     /* Cek perpanjangan sampai newEnd → { ok, extraDays, cost, short: [nama] } */
@@ -2433,7 +2481,8 @@
   };
   /* ---------- Label kartu produk ----------
      Label pilihan admin (informasi/promosi, bukan klaim data): */
-  DB.ADMIN_BADGES = ['Baru', 'Premium', 'Rekomendasi', 'Promo'];
+  /* Daftar nama label kini bisa ditambah Owner (Konfigurasi Sistem) atau otomatis dari form barang, lihat DB.badges() (warna tiap label) */
+  Object.defineProperty(DB, 'ADMIN_BADGES', { get: () => DB.badges().map((b) => b.name) });
   /* Label otomatis dari data (maks. 1 per kartu, prioritas: Terlaris → Hampir habis → Rating Tertinggi) */
   let topCache = null;
   DB.topRented = function () {
@@ -2539,7 +2588,15 @@
   DB.payDeadline = (x) => new Date(new Date(x.createdAt).getTime() + (+DB.settings().payWindowHours || 1) * 3600e3);
   /* Revisi mitra: batas bayar DP menjadi 1 jam (pengaturan lama 2 jam ikut diperbarui sekali) */
   (function migratePayWindow() { const st = read('settings', SETTINGS); if (!st.payWindowV2) { st.payWindowHours = 1; st.payWindowV2 = true; write('settings', st); } })();
-  try { DB.expireUnpaid(); } catch (e) { /* abaikan */ }
+  /* DB.expireUnpaid() TIDAK lagi dipanggil otomatis di sini. Server sudah punya jadwal sendiri
+     (bookings:expire-unpaid, tiap 15 menit) yang membatalkan & mengirim notifikasi resminya.
+     Dulu baris ini juga ikut membatalkan+menotifikasi dari data lokal (localStorage) tiap halaman
+     dibuka — kalau kebetulan jalan di jendela 0-15 menit sebelum cron server sempat memproses booking
+     yang sama, data lokal "menang" lalu di-reload, tapi begitu sinkronisasi ±30 detik (denyut) menarik
+     data server yang masih berstatus lama, status lokal balik lagi ke belum-dibatalkan — lalu
+     hitung-mundur di cdTick() (yang jalan tiap detik) mengira sudah habis lagi dan mengulang proses
+     ini dari awal: notifikasi & reload berulang-ulang di halaman Pesanan Saya. Fungsi DB.expireUnpaid()
+     tetap ada untuk dipakai manual/di tempat lain, tapi tidak lagi dijalankan sendiri di sini. */
   /* Tanggal sewa lama yang tersimpan permanen di localStorage dihapus (sekarang per sesi) */
   try { localStorage.removeItem(KEY('trip')); } catch (e) { /* abaikan */ }
   try { localStorage.removeItem(KEY('loginCode')); } catch (e) { /* kode verifikasi lama dari versi sebelumnya */ }
@@ -2868,5 +2925,5 @@
       } catch (e) { return null; }
     },
   };
-  window.Ann = { DEFAULT_SETTINGS: SETTINGS, DB, Rules, STATUS, AUDIT_TYPES, Svc, Laundry, Share, D: { day, today, addDays, rel, diffDays, toISO, fmtDate, fmtDateTime, fmtRange, nowStamp, BULAN, BULAN_PANJANG, HARI }, rupiah };
+  window.Ann = { DEFAULT_SETTINGS: SETTINGS, DB, Rules, STATUS, AUDIT_TYPES, Svc, Laundry, Share, D: { day, today, addDays, rel, diffDays, toISO, fmtDate, fmtDateNumeric, fmtDateTime, fmtRange, nowStamp, BULAN, BULAN_PANJANG, HARI }, rupiah };
 })();

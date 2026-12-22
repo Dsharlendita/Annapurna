@@ -2,7 +2,7 @@
   if (window.Admin.blocked) return;
   const { DB, Rules, STATUS, D, rupiah } = Ann;
   const { $, $$, esc, asset, url, param, toast, modal, confirmBox, pill, downloadCSV, bindExport, validate, fileToDataURL } = UI;
-  Admin.init('penjualan', 'Penjualan');
+  Admin.init('penjualan', 'Transaksi Penjualan');
   const TABS = [['semua', 'Semua'], ['masuk', 'Pesanan Masuk'], ['diproses', 'Diproses'], ['dikemas', 'Dikemas'], ['siap_diambil', 'Siap Diambil'], ['selesai', 'Selesai'], ['dibatalkan', 'Dibatalkan']];
   let tab = param('tab') || 'semua';
   const match = (s, k) => k === 'semua' || (k === 'masuk' ? s.status === 'menunggu_pembayaran' || s.paymentStatus === 'verifying' : s.status === k);
@@ -30,7 +30,7 @@
       <td style="min-width:220px;max-width:280px"><span class="bk-items">${esc(txt(s))}</span>${Admin.saleShipCell(s)}</td>
       <td class="sl-pay">${Admin.salePayCell(s)}</td>
       <td class="bk-st">${stp}${pill('payment', s.paymentStatus)}</td>
-      <td><div class="acts">${a ? `<button class="btn ${a[3]} btn-xs" data-act="${a[0]}" data-id="${s.id}"><i class="fa-solid ${a[1]}"></i> ${a[2]}</button>` : ''}<button class="btn btn-light btn-xs" data-act="sdetail" data-id="${s.id}">Detail</button></div></td></tr>`; }).join('')
+      <td><div class="acts">${a ? (() => { const lock = a[0] === 'snext' && Admin.shipMissing(s); return `<button class="btn ${a[3]} btn-xs" data-act="${a[0]}" data-id="${s.id}" ${lock ? 'disabled' : ''} title="${lock ? 'Isi dulu data pengiriman (ekspedisi/kurir) lewat Atur pengiriman' : a[2]}"><i class="fa-solid ${a[1]}"></i> ${a[2]}</button>`; })() : ''}<button class="btn btn-light btn-xs" data-act="sdetail" data-id="${s.id}">Detail</button></div></td></tr>`; }).join('')
       : '<tr><td colspan="5"><div class="empty-state" style="padding:28px"><div class="ic"><i class="fa-solid fa-bag-shopping"></i></div><h3>Tidak ada pesanan</h3><p>Coba ubah filter.</p></div></td></tr>';
   }
   $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('.tab'); if (b) { tab = b.dataset.tab; draw(); } });

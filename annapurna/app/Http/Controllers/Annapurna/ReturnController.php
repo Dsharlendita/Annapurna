@@ -86,6 +86,7 @@ class ReturnController extends Controller
             'payment_method' => 'nullable|string|max:100',
             'unit_ids' => 'nullable|array',
             'deposit_in' => 'nullable|integer|min:0',   // uang jaminan yang diterima saat barang keluar
+            'guarantee_name' => 'nullable|string|max:150', // nama sesuai kartu identitas yang dititipkan
         ]);
 
         return $this->tx($id, function (Booking $booking) use ($validated) {
@@ -97,6 +98,9 @@ class ReturnController extends Controller
             $user = Auth::user();
             $payNow = (int) ($validated['pay_now'] ?? 0);
 
+            if (!empty($validated['guarantee_name'])) {
+                $booking->guarantee_name = trim($validated['guarantee_name']);
+            }
             $booking->status = 'disewa';
             if ((int) ($validated['deposit_in'] ?? 0) > 0) {
                 $booking->deposit_in = ['amount' => (int) $validated['deposit_in'], 'at' => now()->utc()->format('Y-m-d\TH:i:s\Z'), 'by' => $user?->name];

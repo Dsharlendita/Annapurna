@@ -71,9 +71,8 @@
   ] : [
     { id: 'dashboard', href: A('dashboard'), icon: 'fa-gauge-high', label: 'Dashboard' },
     { grp: 'Operasional' },
-    op('kasir'), op('barang'), op('booking'), op('laundry'),
-    { grp: 'Pelanggan & Keuangan' },
-    op('penjualan'),
+    op('kasir'), op('barang'), op('booking'), op('penjualan'), op('laundry'),
+    { grp: 'Keuangan' },
     { id: 'keuangan', href: A('keuangan'), icon: 'fa-cash-register', label: 'Kas Harian' },
   ];
   /* Halaman yang digabung jadi tab: id halaman → id menu induk */

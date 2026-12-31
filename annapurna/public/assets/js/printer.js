@@ -199,6 +199,25 @@
   }
   const storeVars = (st, T) => ({ nama_toko: st.storeName || 'Annapurna Adventure', alamat_toko: st.address || '', wa_toko: st.phone || '', wa_struk: waStruk(T || {}, st), jam_buka: st.hours || '', instagram: st.instagram || '@annapurnaadv', tiktok: st.tiktok || '', email_toko: st.email || '' });
 
+  /* Metode singkat per pembayaran: "BCA", "QRIS", "Tunai" (tanpa nama staff di belakangnya) */
+  const payVia = (p) => { const v = String(p.via || '').replace(/^Kasir · /, '').split(' · ')[0].trim(); if (/qris/i.test(v)) return 'QRIS'; if (/tunai|cash/i.test(v)) return 'Tunai'; return v.replace(/^transfer\s*[-—]?\s*/i, ''); };
+  /* Keterangan tiap pembayaran sewa. Server mencatat pembayaran online pertama sebagai "DP" dan sisanya "Pelunasan",
+     jadi dihitung ulang dari urutan bayar: tagihan awal = total dikurangi selisih ganti barang yang disetujui.
+     Bayar pertama yang langsung menutup tagihan awal = "Lunas"; uang yang masuk setelah tagihan awal lunas
+     (dan ada ganti barang dengan selisih) = "Selisih ganti barang". Jenis lain (Perpanjangan, dll.) tetap. */
+  function payLabels(x, pays, isRent) {
+    const add = isRent ? (x.changes || []).filter((c) => c.status === 'disetujui').reduce((a, c) => a + (+c.diff || 0), 0) : 0;
+    const base = (+x.total || 0) - add; let cum = 0;
+    return pays.map((p) => {
+      const amt = +p.amount || 0; const t = p.type || 'Bayar'; let l = t;
+      if (isRent && (t === 'DP' || t === 'Pelunasan')) {
+        if (add > 0 && cum >= base) l = 'Selisih ganti barang';
+        else if (cum + amt >= base) l = cum === 0 ? (add > 0 ? 'Sewa awal (lunas)' : 'Lunas') : 'Pelunasan';
+        else l = cum === 0 ? 'DP' : 'Cicilan';
+      }
+      cum += amt; return l;
+    });
+  }
   /* kind: 'rent' | 'sale'. Template dari Konfigurasi → Nota & Struk (DB.receiptCfg).
      opt.tpl = template yang sedang diedit (pratinjau), opt.preview = true (pratinjau HTML) / 'print' (dialog cetak browser). */
   function rentSaleDoc(x, kind, mm, opt = {}) {
@@ -252,9 +271,13 @@
       },
       pembayaran: (d) => {
         section(d, 'PEMBAYARAN');
-        if (method) d.row('Metode', method);
-        if (pays.length > 1) pays.forEach((p) => d.row(`${p.type || 'Bayar'} ${shortDT(p.at)}`.trim(), rupiah(p.amount)));
-        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] && pays[0].type ? 'Dibayar (' + pays[0].type + ')' : 'Dibayar'), rupiah(paid), { bold: true });
+        const lbl = payLabels(x, pays, isRent);
+        if (pays.length > 1) {
+          /* Tiap pembayaran: keterangan + metodenya sendiri (mis. "Lunas · BCA" lalu "Selisih ganti barang · Tunai"),
+             bukan satu "Metode" untuk semua, karena customer bisa membayar tiap tahap dengan cara berbeda. */
+          pays.forEach((p, n) => { d.row(lbl[n], payVia(p)); d.row(`  ${shortDT(p.at)}`, rupiah(p.amount)); });
+        } else if (method) d.row('Metode', method);
+        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0] + ')' : 'Dibayar'), rupiah(paid), { bold: true });
         if (k.method === 'Tunai' && (k.received || 0) > 0) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
         d.row(sisa > 0 ? (isRent ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR') : 'Sisa bayar', sisa > 0 ? rupiah(sisa) : 'Rp 0', { bold: sisa > 0 });
       },

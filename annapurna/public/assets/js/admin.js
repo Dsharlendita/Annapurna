@@ -1517,7 +1517,7 @@ Terima kasih atas kesabarannya.`;
     /* Ganti barang langsung di toko (dicatat staff, langsung berlaku). */
     storeChange(b, done) {
       UI.changeModal(b, { mode: 'staff', onSubmit: async (r) => {
-        const sv = await srvReq(b, 'ganti', { from_id: r.line.refId, to_id: r.p.id, to_size: r.size || null, qty: r.qty, note: r.reason || r.oldCond || '', paid_now: !!(r.paidNow && r.diff > 0) });
+        const sv = await srvReq(b, 'ganti', { from_id: r.line.refId, to_id: r.p.id, to_size: r.size || null, qty: r.qty, note: r.reason || r.oldCond || '', paid_now: !!(r.paidNow && r.diff > 0), payment_method: r.payVia || 'Tunai' });
         if (!sv) return false;
         if (sv === 'server') {
           const nb = DB.booking(b.id);
@@ -1535,7 +1535,7 @@ Terima kasih atas kesabarannya.`;
         b.changes = b.changes || []; b.changes.push(ch);
         const changes = [{ field: 'Barang', from: `${r.qty}× ${ch.fromName}`, to: `${r.qty}× ${ch.toName}` }, { field: 'Total booking', from: rupiah(res.oldTotal), to: rupiah(b.total) }];
         if (r.oldCond) changes.push({ field: 'Kondisi barang lama', from: '', to: r.oldCond });
-        if (r.paidNow && r.diff > 0) { b.payments.push({ at: D.nowStamp(), amount: r.diff, type: 'Selisih ganti barang' }); changes.push({ field: 'Selisih dibayar', from: '', to: rupiah(r.diff) }); }
+        if (r.paidNow && r.diff > 0) { b.payments.push({ at: D.nowStamp(), amount: r.diff, type: 'Selisih ganti barang', via: r.payVia || 'Tunai' }); changes.push({ field: 'Selisih dibayar', from: '', to: `${rupiah(r.diff)} via ${r.payVia || 'Tunai'}` }); }
         const over = Rules.paidTotal(b) - (b.refunds || []).reduce((a, x) => a + x.amount, 0) - b.total;
         if (r.refundNow && over > 0) { b.refunds = b.refunds || []; b.refunds.push({ at: D.nowStamp(), amount: over, ref: 'Kelebihan bayar ganti barang' }); changes.push({ field: 'Kelebihan dikembalikan', from: '', to: rupiah(over) }); }
         if (b.status === 'disewa') b.paymentStatus = sisa(b) > 0 ? 'dp_paid' : 'lunas';

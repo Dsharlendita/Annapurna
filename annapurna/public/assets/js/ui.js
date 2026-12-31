@@ -1383,7 +1383,7 @@
       const payBox = m.$('#cgPay');
       if (staff && r.ok && paid > 0) {
         const extra = newTotal - paid;
-        payBox.innerHTML = r.diff > 0 && (b.paymentStatus === 'lunas' || extra > 0) && out ? `<label class="chk-line"><input type="checkbox" id="cgPaid" checked> Selisih ${rupiah(r.diff)} sudah dibayar customer sekarang</label>`
+        payBox.innerHTML = r.diff > 0 && (b.paymentStatus === 'lunas' || extra > 0) && out ? `<div class="chk-line" style="flex-wrap:wrap"><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="cgPaid" checked> Selisih ${rupiah(r.diff)} sudah dibayar customer sekarang via</label><select class="select" id="cgVia" aria-label="Metode bayar selisih" style="width:auto;min-height:0;padding:6px 30px 6px 10px">${['Tunai', 'Transfer', 'QRIS'].map((x) => `<option>${x}</option>`).join('')}</select></div>`
           : r.diff < 0 && paid > newTotal ? `<label class="chk-line"><input type="checkbox" id="cgBack" checked> Kembalikan kelebihan bayar ${rupiah(paid - newTotal)} ke customer sekarang</label>` : '';
       } else payBox.innerHTML = !staff && r.ok ? `<p class="muted" style="font-size:12.5px;margin-top:8px">${r.diff > 0 ? 'Selisih dibayar saat pengambilan barang.' : r.diff < 0 ? 'Kelebihan bayar dipotong dari sisa pembayaran.' : 'Tidak ada selisih harga.'}</p>` : '';
       m.$('#cgOk').disabled = !r.ok;
@@ -1404,7 +1404,7 @@
       const r = calc(); if (!r || !r.ok) return;
       const reason = m.$('#cgReason').value.trim(); if (!reason) { m.$('#cgReason').classList.add('err'); m.$('#cgReason').focus(); return; }
       const res = { lineIndex: st.li, qty: st.qty, line: r.line, p: r.p, size: r.size, toName: DB.variantName(r.p, r.size), diff: r.diff, reason,
-        oldCond: m.$('#cgCond') ? m.$('#cgCond').value : '', paidNow: !!(m.$('#cgPaid') && m.$('#cgPaid').checked), refundNow: !!(m.$('#cgBack') && m.$('#cgBack').checked) };
+        oldCond: m.$('#cgCond') ? m.$('#cgCond').value : '', paidNow: !!(m.$('#cgPaid') && m.$('#cgPaid').checked), payVia: m.$('#cgVia') ? m.$('#cgVia').value : 'Tunai', refundNow: !!(m.$('#cgBack') && m.$('#cgBack').checked) };
       if (opts.onSubmit && opts.onSubmit(res) !== false) m.close();
     });
     drawLines(); drawCats(); drawGrid();

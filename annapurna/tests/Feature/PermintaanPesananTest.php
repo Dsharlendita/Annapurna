@@ -121,9 +121,13 @@ class PermintaanPesananTest extends TestCase
         $this->assertSame($ok->json('data.subtotal'), $ok->json('data.total'));
 
         // Ganti di toko: langsung disetujui + selisih dibayar
-        $this->actingAs($this->admin)->postJson("/api/admin/booking/{$b->booking_code}/ganti", ['from_id' => 'matras', 'to_id' => 'tnd-2', 'qty' => 2, 'paid_now' => true])
+        $this->actingAs($this->admin)->postJson("/api/admin/booking/{$b->booking_code}/ganti", ['from_id' => 'matras', 'to_id' => 'tnd-2', 'qty' => 2, 'paid_now' => true, 'payment_method' => 'QRIS'])
             ->assertOk()->assertJsonPath('data.changes.1.source', 'toko');
         $this->assertSame(1, Finance::where('category', 'Selisih Ganti Barang')->count());
+        // Metode bayar selisih yang dipilih staff ikut tercatat (bukan selalu Tunai)
+        $this->assertSame('QRIS', $b->payments()->where('notes', 'Selisih ganti barang')->value('payment_method'));
+        $this->actingAs($this->admin)->postJson("/api/admin/booking/{$b->booking_code}/ganti", ['from_id' => 'tnd-2', 'to_id' => 'tnd-4', 'qty' => 1, 'paid_now' => true, 'payment_method' => 'Bitcoin'])
+            ->assertStatus(422);
 
         // Barang yang tidak ada di booking / barang jual ditolak
         $this->actingAs($this->budi)->postJson("/api/pesanan/{$b->booking_code}/ganti", ['from_id' => 'gas', 'to_id' => 'tnd-4', 'qty' => 1])->assertStatus(422);

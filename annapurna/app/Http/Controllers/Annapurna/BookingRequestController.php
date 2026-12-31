@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  *     POST /api/pesanan/{id}/ganti       { from_id, to_id, to_size?, qty, reason? }
  *   Admin mencatat langsung di toko (langsung disetujui):
  *     POST /api/admin/booking/{id}/perpanjang  { to_date, is_paid? }
- *     POST /api/admin/booking/{id}/ganti       { from_id, to_id, to_size?, qty, note?, paid_now? }
+ *     POST /api/admin/booking/{id}/ganti       { from_id, to_id, to_size?, qty, note?, paid_now?, payment_method? }
  *
  * Biaya perpanjangan & selisih harga selalu dihitung server, angka dari browser diabaikan.
  * Jawaban: { ok, msg, data: booking (bentuk tampilan) }.
@@ -117,6 +117,7 @@ class BookingRequestController extends Controller
             'reason' => 'nullable|string|max:255',
             'note' => 'nullable|string|max:255',
             'paid_now' => 'nullable|boolean',
+            'payment_method' => 'nullable|in:Tunai,Transfer,QRIS',
         ], ['to_id.different' => 'Pilih barang pengganti yang berbeda.']);
 
         return DB::transaction(function () use ($request, $v, $id, $byStore) {
@@ -156,7 +157,7 @@ class BookingRequestController extends Controller
             if ($byStore) {
                 BookingRequests::approveChange($change->setRelation('booking', $b), $v['note'] ?? null);
                 if ($request->boolean('paid_now') && $diff > 0) {
-                    $b->payments()->create(Payment::receivedInStore($diff, 'Pelunasan', 'Tunai', Auth::id(), 'Selisih ganti barang'));
+                    $b->payments()->create(Payment::receivedInStore($diff, 'Pelunasan', $v['payment_method'] ?? 'Tunai', Auth::id(), 'Selisih ganti barang'));
                     // Uang yang diterima wajib masuk buku kas
                     Finance::create([
                         'finance_code' => Finance::generateCode('income'),

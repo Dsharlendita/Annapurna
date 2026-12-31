@@ -302,7 +302,8 @@
         } else if (method) d.row('Metode', method);
         d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0].replace(/\s*\((.*)\)/, ' $1') + ')' : 'Dibayar'), rupiah(paid), { bold: true });
         if (k.method === 'Tunai' && (k.received || 0) > 0) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
-        d.row(sisa > 0 ? (isRent && !extraUnpaid(x) ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR') : 'Sisa bayar', sisa > 0 ? rupiah(sisa) : 'Rp 0', { bold: sisa > 0 });
+        /* Sudah lunas → baris sisa bayar tidak dicetak (revisi kasir: tidak perlu "Sisa bayar Rp 0") */
+        if (sisa > 0) d.row(isRent && !extraUnpaid(x) ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR', rupiah(sisa), { bold: true });
       },
       stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
       layanan: (d) => {
@@ -358,7 +359,7 @@
         if (pays.length > 1) pays.forEach((p) => d.row(`${shortDT(p.at)} ${via(p)}`.trim(), rupiah(p.amount)));
         d.row(pays.length > 1 ? 'Total dibayar' : 'Dibayar' + (pays[0] && via(pays[0]) ? ` (${via(pays[0])})` : ''), rupiah(paid), { bold: true });
         if (k.method === 'Tunai' && k.received && k.received > paid) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
-        d.row(sisa > 0 ? 'SISA BAYAR' : 'Sisa bayar', rupiah(sisa), { bold: sisa > 0 });
+        if (sisa > 0) d.row('SISA BAYAR', rupiah(sisa), { bold: true });
       },
       stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
       layanan: () => {},

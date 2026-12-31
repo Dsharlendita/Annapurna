@@ -2,6 +2,10 @@
   const { DB, Rules, STATUS, D, rupiah, Laundry, Share } = Ann; const { $, esc, asset, param, pill, waLink } = UI;
   const id = param('id') || '';
   const isRent = id.startsWith('RNT');
+  /* Riwayat pembayaran sewa: keterangan sama dengan struk (Printer.payLabels: "Sewa awal (lunas)", "Selisih ganti barang", ...)
+     ditambah metodenya, bukan label mentah DP / Pelunasan dari server. Nota beli & laundry tetap seperti semula. */
+  const payTitle = (p, n, all) => { const P = window.Printer; if (!isRent || !P || !P.payLabels) return p.type || p.via || 'Pembayaran';
+    const v = P.payVia(p); return P.payLabels(x, all, true)[n] + (v ? ' · ' + v : ''); };
   const isLd = id.startsWith('DRY'); /* nota laundry (DRY/001/X/2026): halaman PUBLIK, siapa pun yang punya link bisa membuka tanpa akun */
   const hasS = !!param('s'); /* link publik (nota sewa/beli/laundry yang dikirim lewat WhatsApp): isi nota ada di parameter s, tanpa login */
   const user = (isLd || hasS) ? DB.session() : Site.requireLogin(); if (!user && !isLd && !hasS) return;
@@ -142,7 +146,7 @@
     ${svcBill()}
     </div>
     ${(x.payments || []).length || (x.svc || []).length || (x.refunds || []).length ? `<h5 class="inv-hist-h" style="margin:22px 0 8px;font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase">Riwayat pembayaran</h5>
-      ${[...(x.payments || []).map((p) => ({ at: p.at, t: p.type || p.via || 'Pembayaran', a: p.amount })), ...(x.svc || []).map((p) => ({ at: p.at, t: p.kind === 'pasang' ? 'Jasa tenda' : 'Ongkir', a: p.amount })),
+      ${[...(x.payments || []).map((p, n, all) => ({ at: p.at, t: payTitle(p, n, all), a: p.amount })), ...(x.svc || []).map((p) => ({ at: p.at, t: p.kind === 'pasang' ? 'Jasa tenda' : 'Ongkir', a: p.amount })),
         /* Refund ikut tercatat: kapan, berapa, dan lewat apa (transfer / tunai) */
         ...(x.refunds || []).map((r) => ({ at: r.at, t: UI.refundTitle(r) + (UI.refundVia(r) ? ' · ' + UI.refundVia(r) : ''), a: -(+r.amount || 0), rf: true }))].sort((a, b) => String(a.at).localeCompare(String(b.at))).map((p) => `<div class="kv ${p.rf ? 'inv-refund' : ''}" style="border-bottom:1px dashed var(--line)"><span>${p.rf ? '<i class="fa-solid fa-rotate-left"></i> ' : ''}${D.fmtDateTime(p.at)} · ${esc(p.t)}</span><span>${p.a < 0 ? '− ' + rupiah(-p.a) : rupiah(p.a)}</span></div>`).join('')}` : ''}
     ${isRent ? `<div class="notice green" style="margin-top:22px"><i class="fa-solid fa-circle-info"></i><div><strong>Ketentuan singkat</strong><ul>${st.rentalTerms.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}<li>${esc(st.cancelPolicy[0])}</li></ul></div></div>` : ''}

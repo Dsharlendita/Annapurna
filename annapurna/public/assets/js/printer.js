@@ -575,5 +575,5 @@
     b.setAttribute('aria-label', b.title);
   }
 
-  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, tplText, fmtWa, waStruk, socOn, laundryParts, payState, stampText, testDoc, Doc, ascii, wrap, MODES };
+  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, payLabels, payVia, tplText, fmtWa, waStruk, socOn, laundryParts, payState, stampText, testDoc, Doc, ascii, wrap, MODES };
 })();

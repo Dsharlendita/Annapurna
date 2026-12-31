@@ -2341,7 +2341,7 @@ ${pay}
         <div class="kv"><span>Customer</span><strong>${esc(s.customer.name)}</strong></div>
         <div class="kv"><span>Telepon</span>${s.customer.phone ? `<a href="${custLink(s.customer)}" target="_blank" rel="noopener noreferrer" style="color:var(--g700);font-weight:600"><i class="fa-brands fa-whatsapp"></i> ${esc(s.customer.phone)}</a>` : '<span class="muted">Tidak dicatat (pelanggan umum)</span>'}</div>
         <div class="kv"><span>Pengambilan</span><span>${saleDeliv(s) ? saleTag(s) : 'Ambil di toko'}</span></div>
-        <div class="kv"><span>Metode bayar</span><span>${esc(s.method || '-')}</span></div>
+        <div class="kv"><span>Metode bayar</span><span>${esc(UI.actualMethod(s))}</span></div>
         <div class="kv"><span>Dibuat</span><span>${D.fmtDateTime(s.createdAt)}</span></div>
       </div>
       <div class="mini-sec"><h4>Barang</h4><div class="adm-items">${s.items.map((i) => `<div class="it"><img src="${asset(i.img)}" alt=""><div class="nm"><strong>${esc(i.name)}</strong><br><small class="muted">${i.qty} × ${rupiah(i.price)}</small></div><strong>${rupiah(i.qty * i.price)}</strong></div>`).join('')}</div></div>

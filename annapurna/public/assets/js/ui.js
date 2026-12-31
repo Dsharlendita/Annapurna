@@ -218,7 +218,7 @@
      (b.proofMeta.bank) — keduanya sudah dikirim server dari Payment.bank_name. Dipakai di admin
      (Detail Booking) & customer (invoice/struk) supaya sama-sama menampilkan metode yang benar. */
   function actualMethod(b) {
-    const pick = (via) => { if (!via) return null; if (/qris/i.test(via)) return 'QRIS'; if (/tunai|kasir|dicatat|admin/i.test(via)) return via; return `Transfer — ${via}`; };
+    const pick = (via) => { if (!via) return null; if (/qris/i.test(via)) return 'QRIS'; if (/tunai|kasir|dicatat|admin|^transfer/i.test(via)) return via; return `Transfer — ${via}`; };
     const dp = (b.payments || []).find((p) => p.type === 'DP') || (b.payments || [])[0];
     return pick(dp && dp.via) || pick(b.proofMeta && b.proofMeta.bank) || b.method || '-';
   }

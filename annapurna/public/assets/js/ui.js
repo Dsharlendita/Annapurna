@@ -66,6 +66,10 @@
       disp.style.background = cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' ? cs.backgroundColor : '#fff';
       const render = () => { disp.textContent = inp.value ? D.fmtDateNumeric(inp.value) : ''; disp.classList.toggle('empty', !inp.value); };
       inp.addEventListener('input', render); inp.addEventListener('change', render);
+      /* Tanggal yang diisi lewat kode (fillTrip, clampPick, tombol durasi, dll.) tidak memicu event input/change,
+         jadi tampilan DD/MM/YYYY ikut diperbarui setiap kali value diubah lewat kode. */
+      const vd = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      if (vd && vd.set) Object.defineProperty(inp, 'value', { configurable: true, get() { return vd.get.call(this); }, set(v) { vd.set.call(this, v); render(); } });
       render();
     });
   }

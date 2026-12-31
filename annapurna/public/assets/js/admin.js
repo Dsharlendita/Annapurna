@@ -38,7 +38,8 @@
   const ongkirMissing = (b) => Svc.mode(b) !== 'ambil' && !Svc.bill(b).ongkirSet;
   /* Penjualan yang diantar tapi data pengiriman (ekspedisi + resi, atau kurir toko) belum diisi: "Tandai siap
      diantar" dikunci dulu, baru aktif begitu ekspedisi/kurir sudah diisi lewat "Atur pengiriman". */
-  const shipMissing = (s) => Svc.isSaleDeliv(s) && s.status === 'dikemas' && !Svc.shipMode(s);
+  /* Pesanan beli yang diantar: "Tandai siap diantar" dikunci sampai cara kirim (ekspedisi/kurir) DAN ongkir diisi lewat Atur pengiriman */
+  const shipMissing = (s) => Svc.isSaleDeliv(s) && s.status === 'dikemas' && (!Svc.shipMode(s) || !Svc.bill(s).ongkirSet);
   const bookingBadge = () => DB.bookings().filter((b) => b.status === 'menunggu_konfirmasi').length + pendingRequests().length + todayBadge() + ongkirBadge(DB.bookings());
   const op = (id) => OPS.find((o) => o.id === id);
   /* Urutan & penamaan menu "Operasional" (revisi mitra): Kasir → Data Barang → Transaksi Rental → Transaksi Penjualan →
@@ -2037,6 +2038,15 @@ Terima kasih atas kesabarannya.`;
   /* Ambil di toko: tidak perlu langkah "Dikemas" → Diproses langsung ke Siap diambil. Pesanan yang dikirim tetap lewat Dikemas. */
   const saleNext = (s) => (s.status === 'diproses' && !saleDeliv(s) ? ['siap_diambil', 'fa-store', 'Tandai siap diambil'] : SALE_FLOW[s.status]);
   /* Jendela "Cek pembayaran": bukti transfer + nominal + rekening tujuan. Hasil: true (sesuai) / 'reject' / false (batal) */
+  /* Tujuan bayar yang dipilih customer saat unggah bukti (proofMeta.bank: nama bank / "QRIS"),
+     dilengkapi nomor rekening & atas nama dari Pengaturan → Rekening pembayaran. */
+  function payDest(s) {
+    const via = (s.proofMeta && s.proofMeta.bank) || ((s.payments || []).slice(-1)[0] || {}).via || '';
+    if (!via) return esc(s.method || '-');
+    if (/qris/i.test(via)) return 'QRIS';
+    const acc = (DB.settings().banks || []).find((b) => String(b.bank || '').toLowerCase() === String(via).toLowerCase());
+    return acc ? `<b>${esc(acc.bank)}</b> ${esc(acc.number || '')}${acc.holder ? `<br><small class="muted">a.n. ${esc(acc.holder)}</small>` : ''}` : esc('Transfer ' + via);
+  }
   function checkSalePay(s) {
     return new Promise((resolve) => {
       let res = false;
@@ -2046,7 +2056,7 @@ Terima kasih atas kesabarannya.`;
           <div class="cp-info">
             <div class="kv"><span>Customer</span><strong>${esc(s.customer.name)}</strong></div>
             <div class="kv"><span>Harus dibayar</span><strong class="cp-amt">${rupiah(s.total)}</strong></div>
-            <div class="kv"><span>Ditransfer ke</span><span>${esc(s.method || '-')}</span></div>
+            <div class="kv"><span>Ditransfer ke</span><span style="text-align:right">${payDest(s)}</span></div>
             <p class="muted" style="font-size:12.5px;margin-top:10px">Cocokkan nominal & rekening di bukti dengan mutasi rekening toko sebelum menekan <b>Pembayaran sesuai</b>.</p>
             <div class="field" id="cpRejBox" hidden><label>Alasan menolak</label><input class="input" id="cpRej" placeholder="Contoh: nominal kurang / bukti tidak terbaca"></div>
           </div>
@@ -2112,6 +2122,7 @@ Terima kasih atas kesabarannya.`;
       toast('Pembayaran diverifikasi.'); fin();
     }
     if (act === 'snext') {
+      if (shipMissing(s)) { toast('Isi dulu data pengiriman dan ongkir lewat Atur pengiriman.', 'err'); return; }
       const [next] = saleNext(s);
       const pickupSale = !saleDeliv(s);
       /* Ambil di toko → "Serahkan barang": cocokkan pesanan dulu, opsional kirim terima kasih + minta ulasan */
@@ -2352,7 +2363,7 @@ ${pay}
       </div>
       ${s.proof ? `<div class="mini-sec"><h4>Bukti pembayaran</h4><img class="proof-img" src="${asset(s.proof)}" alt="Bukti"></div>` : ''}
       <div class="mini-sec"><h4>Riwayat</h4><ul class="timeline">${(s.history || []).slice().reverse().map((h) => `<li>${esc(h.text)}<small>${D.fmtDateTime(h.at)}</small></li>`).join('')}</ul></div>`,
-      foot: `${s.paymentStatus === 'paid' || saleDeliv(s) ? `<a class="btn btn-light" href="${url('invoice?id=' + s.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>` : ''}${UI.saleUnpaid(s) ? `<button class="btn btn-light" disabled title="Struk pembelian baru bisa dicetak setelah pembayaran lunas"><i class="fa-solid fa-print"></i> Struk (belum lunas)</button>` : `<button class="btn btn-light" data-ssvc="print" title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Struk</button>`}<button class="btn btn-wa" data-ssvc="contact"><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${acts.map(([k, ic, l, c]) => { const lock = k === 'snext' && shipMissing(s); return `<button class="btn ${c}" data-sact="${k}" ${lock ? 'disabled' : ''} title="${lock ? 'Isi dulu data pengiriman (ekspedisi/kurir) lewat Atur pengiriman' : ''}"><i class="fa-solid ${ic}"></i> ${l}</button>`; }).join('') || '<button class="btn btn-light" data-close>Tutup</button>'}` });
+      foot: `${s.paymentStatus === 'paid' || saleDeliv(s) ? `<a class="btn btn-light" href="${url('invoice?id=' + s.id)}"><i class="fa-solid fa-receipt"></i> Nota</a>` : ''}${UI.saleUnpaid(s) ? `<button class="btn btn-light" disabled title="Struk pembelian baru bisa dicetak setelah pembayaran lunas"><i class="fa-solid fa-print"></i> Struk (belum lunas)</button>` : `<button class="btn btn-light" data-ssvc="print" title="Struk thermal ${UI.receiptPaper()} mm"><i class="fa-solid fa-print"></i> Struk</button>`}<button class="btn btn-wa" data-ssvc="contact"><i class="fa-brands fa-whatsapp"></i> Hubungi customer</button>${acts.map(([k, ic, l, c]) => { const lock = k === 'snext' && shipMissing(s); return `<button class="btn ${c}" data-sact="${k}" ${lock ? 'disabled' : ''} title="${lock ? 'Isi dulu data pengiriman (ekspedisi/kurir) dan ongkir lewat Atur pengiriman' : ''}"><i class="fa-solid ${ic}"></i> ${l}</button>`; }).join('') || '<button class="btn btn-light" data-close>Tutup</button>'}` });
     m.$$('[data-sact]').forEach((btn) => btn.addEventListener('click', () => { m.close(); runSale(btn.dataset.sact, id, done); }));
     m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-ssvc]'); if (!b) return; const cur = DB.sale(id);
       if (b.dataset.ssvc === 'contact') { contactSale(cur); return; }

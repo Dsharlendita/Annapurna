@@ -231,6 +231,17 @@
           const pre = `${n + 1}. `; wrap(i.name, W - pre.length).forEach((l, j) => d.line((j ? ' '.repeat(pre.length) : pre) + l));
           d.row(' '.repeat(pre.length) + `${i.qty} x ${rupiah(i.unit)}`, rupiah(i.sum));
         });
+        /* Ganti barang yang sudah disetujui: rincian di atas sudah memakai barang baru, jadi dicatat asal-usulnya
+           (barang lama -> barang baru, waktu, selisih) supaya struk cocok dengan riwayat booking. */
+        const chg = isRent ? (x.changes || []).filter((c) => c.status === 'disetujui') : [];
+        if (chg.length) {
+          d.hr(); section(d, 'GANTI BARANG');
+          chg.forEach((c) => {
+            wrap(`${shortDT(c.at)} ${c.qty}x ${c.fromName} -> ${c.toName}`.trim(), W - 2).forEach((l, j) => d.line((j ? '  ' : '- ') + l));
+            const df = +c.diff || 0;
+            d.row('  Selisih', (df < 0 ? '- ' : '+ ') + rupiah(Math.abs(df)));
+          });
+        }
         d.hr();
         d.row('Jumlah barang', `${qty} pcs` + (items.length > 1 ? ` (${items.length} jenis)` : ''));
         d.row('Subtotal', rupiah(x.subtotal));

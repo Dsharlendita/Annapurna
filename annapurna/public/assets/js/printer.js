@@ -113,9 +113,24 @@
     if (paid > 0) return 'dp';
     return window.UI && UI.pendingPay(x) ? 'verifying' : 'none';
   }
+  /* Tambahan setelah booking dibuat: selisih ganti barang & biaya perpanjangan yang sudah disetujui.
+     base = tagihan awal (total sekarang dikurangi tambahan itu). */
+  function rentExtras(x) {
+    const ch = (x.changes || []).filter((c) => c.status === 'disetujui'), ex = (x.extensions || []).filter((e) => e.status === 'disetujui');
+    const chg = ch.reduce((a, c) => a + (+c.diff || 0), 0), ext = ex.reduce((a, e) => a + (+e.cost || 0), 0);
+    return { ch, ex, chg, ext, any: ch.length + ex.length > 0, base: (+x.total || 0) - chg - ext };
+  }
+  /* Tagihan awal sudah lunas, yang belum dibayar tinggal biaya perpanjangan / selisih ganti barang:
+     stempelnya menyebut itu, bukan "DP" (customer tidak sedang membayar DP). */
+  function extraUnpaid(x) {
+    const E = rentExtras(x); const paid = window.Ann.Rules.paidTotal(x);
+    if (paid <= 0 || paid >= (+x.total || 0) || paid < E.base) return '';
+    const e = E.ext > 0, c = E.chg > 0;
+    return e && c ? 'TAMBAHAN BELUM LUNAS' : e ? 'PERPANJANGAN BELUM LUNAS' : c ? 'PENGGANTIAN BARANG BELUM LUNAS' : '';
+  }
   function stampText(x, kind, T) {
     const s = payState(x, kind); T = Object.assign({ stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', stampVerifying: 'PEMBAYARAN BELUM DIVERIFIKASI', stampUnpaid: 'BELUM LUNAS' }, T || {});
-    if (kind === 'rent') return s === 'lunas' ? T.stampLunas : s === 'dp' ? T.stampDp : s === 'verifying' ? T.stampVerifying : T.stampNone;
+    if (kind === 'rent') return s === 'lunas' ? T.stampLunas : s === 'dp' ? (extraUnpaid(x) || T.stampDp) : s === 'verifying' ? T.stampVerifying : T.stampNone;
     if (kind === 'sale') return s === 'lunas' ? T.stampLunas : s === 'verifying' ? T.stampVerifying : T.stampUnpaid;
     if (kind === 'laundry') return s === 'lunas' ? T.stampLunas : T.stampUnpaid;
     return T.stampLunas;
@@ -206,15 +221,17 @@
      Bayar pertama yang langsung menutup tagihan awal = "Lunas"; uang yang masuk setelah tagihan awal lunas
      (dan ada ganti barang dengan selisih) = "Selisih ganti barang". Jenis lain (Perpanjangan, dll.) tetap. */
   function payLabels(x, pays, isRent) {
-    const add = isRent ? (x.changes || []).filter((c) => c.status === 'disetujui').reduce((a, c) => a + (+c.diff || 0), 0) : 0;
-    const base = (+x.total || 0) - add; let cum = 0;
+    const E = isRent ? rentExtras(x) : { chg: 0, ext: 0, base: +x.total || 0 };
+    const add = E.chg + E.ext, base = E.base; let cum = 0;
+    const extraLbl = E.ext > 0 && E.chg > 0 ? 'Perpanjangan & ganti barang' : E.ext > 0 ? 'Perpanjangan sewa' : 'Selisih ganti barang';
     return pays.map((p) => {
       const amt = +p.amount || 0; const t = p.type || 'Bayar'; let l = t;
       if (isRent && (t === 'DP' || t === 'Pelunasan')) {
-        if (add > 0 && cum >= base) l = 'Selisih ganti barang';
+        if ((E.chg > 0 || E.ext > 0) && cum >= base) l = extraLbl;
         else if (cum + amt >= base) l = cum === 0 ? (add > 0 ? 'Sewa awal (lunas)' : 'Lunas') : 'Pelunasan';
         else l = cum === 0 ? 'DP' : 'Cicilan';
       }
+      if (isRent && t === 'Perpanjangan') l = 'Perpanjangan sewa';
       cum += amt; return l;
     });
   }
@@ -261,6 +278,12 @@
             d.row('  Selisih', (df < 0 ? '- ' : '+ ') + rupiah(Math.abs(df)));
           });
         }
+        /* Perpanjangan sewa yang sudah disetujui: tanggal kembali baru & biayanya */
+        const ext = isRent ? (x.extensions || []).filter((e) => e.status === 'disetujui') : [];
+        if (ext.length) {
+          d.hr(); section(d, 'PERPANJANGAN SEWA');
+          ext.forEach((e) => { d.line(`- ${shortDT(e.at)} +${e.days} hari`.replace(/\s+/g, ' ')); d.row(`  s/d ${D.fmtDate(e.to)}`, '+ ' + rupiah(e.cost)); });
+        }
         d.hr();
         d.row('Jumlah barang', `${qty} pcs` + (items.length > 1 ? ` (${items.length} jenis)` : ''));
         d.row('Subtotal', rupiah(x.subtotal));
@@ -277,9 +300,9 @@
              bukan satu "Metode" untuk semua, karena customer bisa membayar tiap tahap dengan cara berbeda. */
           pays.forEach((p, n) => { d.row(lbl[n], payVia(p)); d.row(`  ${shortDT(p.at)}`, rupiah(p.amount)); });
         } else if (method) d.row('Metode', method);
-        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0] + ')' : 'Dibayar'), rupiah(paid), { bold: true });
+        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0].replace(/\s*\((.*)\)/, ' $1') + ')' : 'Dibayar'), rupiah(paid), { bold: true });
         if (k.method === 'Tunai' && (k.received || 0) > 0) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
-        d.row(sisa > 0 ? (isRent ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR') : 'Sisa bayar', sisa > 0 ? rupiah(sisa) : 'Rp 0', { bold: sisa > 0 });
+        d.row(sisa > 0 ? (isRent && !extraUnpaid(x) ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR') : 'Sisa bayar', sisa > 0 ? rupiah(sisa) : 'Rp 0', { bold: sisa > 0 });
       },
       stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
       layanan: (d) => {
@@ -575,5 +598,5 @@
     b.setAttribute('aria-label', b.title);
   }
 
-  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, payLabels, payVia, tplText, fmtWa, waStruk, socOn, laundryParts, payState, stampText, testDoc, Doc, ascii, wrap, MODES };
+  window.Printer = { mode, direct, firstTime, recommended, cols, print, setup, stateBtn, rentSaleDoc, laundryDoc, payLabels, payVia, rentExtras, extraUnpaid, tplText, fmtWa, waStruk, socOn, laundryParts, payState, stampText, testDoc, Doc, ascii, wrap, MODES };
 })();

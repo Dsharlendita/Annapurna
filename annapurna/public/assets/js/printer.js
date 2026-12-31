@@ -301,7 +301,8 @@
           pays.forEach((p, n) => { d.row(lbl[n], payVia(p)); d.row(`  ${shortDT(p.at)}`, rupiah(p.amount)); });
         } else if (method) d.row('Metode', method);
         d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0].replace(/\s*\((.*)\)/, ' $1') + ')' : 'Dibayar'), rupiah(paid), { bold: true });
-        if (k.method === 'Tunai' && (k.received || 0) > 0) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
+        /* Uang pas (kembalian Rp 0) → baris uang diterima & kembalian tidak dicetak; hanya muncul bila ada kembalian */
+        if (k.method === 'Tunai' && (k.received || 0) > paid) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
         /* Sudah lunas → baris sisa bayar tidak dicetak (revisi kasir: tidak perlu "Sisa bayar Rp 0") */
         if (sisa > 0) d.row(isRent && !extraUnpaid(x) ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR', rupiah(sisa), { bold: true });
       },

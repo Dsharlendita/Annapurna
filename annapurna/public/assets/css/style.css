@@ -1544,7 +1544,8 @@ body.ai-open .to-top { opacity: 0; visibility: hidden; }
 #latest .pill { white-space: normal; font-size: 11.5px; line-height: 1.3; }
 .pc-ph { flex: none; overflow: hidden; aspect-ratio: 16 / 10; }
 .pc-ph img { position: absolute; inset: 0; }
-.pick-grid { align-items: start; }
+.pick-grid { align-items: stretch; } /* kartu sebaris sama tinggi (ada kartu dengan baris varian) */
+.pick-card .pc-bd { flex: 1; }
 body:has(.modal.open) .ai-fab, body:has(.modal.open) .to-top { opacity: 0; visibility: hidden; }
 
 /* ===== Konfigurasi Sistem ===== */

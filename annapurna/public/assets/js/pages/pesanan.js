@@ -157,7 +157,7 @@
           <div class="kv"><span>Lama sewa</span><span>${b.days} malam · ${esc(Rules.tierLabel(b.items[0] ? (b.items[0].tiers || { d1: b.items[0].pricePerDay }) : {}, b.days))}</span></div>
           <div class="kv"><span>Pengambilan</span><span>${esc(Svc.label(b))}</span></div>
           ${Svc.has(b) ? `<div class="kv"><span>Jadwal</span><span style="text-align:right">${esc(Svc.brief(b))}</span></div>` : ''}
-          <div class="kv"><span>Metode bayar</span><span>${esc(b.method)}</span></div>
+          <div class="kv"><span>Metode bayar</span><span>${esc(UI.actualMethod(b))}</span></div>
           <div class="kv"><span>Subtotal sewa</span><span>${rupiah(b.subtotal)}</span></div>
           ${b.fine ? `<div class="kv"><span>Denda</span><span style="color:var(--red)">${rupiah(b.fine)}</span></div>` : ''}
           <div class="kv total"><span>Total</span><span>${rupiah(b.total)}</span></div>

@@ -558,6 +558,20 @@ Terima kasih atas kesabarannya.`;
      - Boleh ditunda ke saat barang kembali (Konfigurasi → Aturan Rental), atau jadi piutang setelah barang kembali (identitas tetap ditahan) */
   const PAYVIA = [['Tunai', 'fa-money-bill-wave'], ['Transfer', 'fa-building-columns'], ['QRIS', 'fa-qrcode']];
   const shrinkImg = (file) => new Promise((res) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, 1200 / Math.max(im.width, im.height)); const c = document.createElement('canvas'); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', 0.72)); }; im.onerror = () => res(''); im.src = r.result; }; r.onerror = () => res(''); r.readAsDataURL(file); });
+  /* Rincian bagian yang belum dibayar (sewa awal / ganti barang / perpanjangan), supaya staff tahu sisa itu untuk apa.
+     Pembayaran dialokasikan berurutan: sewa awal dulu, lalu tiap ganti barang & perpanjangan sesuai urutan waktunya. */
+  function unpaidParts(b) {
+    if (!window.Printer || !Printer.rentExtras) return '';
+    const E = Printer.rentExtras(b); if (!E.any) return '';
+    const neg = E.ch.filter((c) => (+c.diff || 0) < 0).reduce((a, c) => a + (+c.diff || 0), 0);
+    const parts = [{ l: 'Sewa awal', a: E.base + neg, at: '' },
+      ...E.ch.filter((c) => (+c.diff || 0) > 0).map((c) => ({ l: `Ganti barang: ${c.qty}× ${c.fromName} → ${c.toName}`, a: +c.diff, at: c.at || '' })),
+      ...E.ex.map((e) => ({ l: `Perpanjangan +${e.days} hari (s/d ${D.fmtDate(e.to)})`, a: +e.cost || 0, at: e.at || '' }))];
+    const [first, ...rest] = parts; rest.sort((x, y) => String(x.at).localeCompare(String(y.at)));
+    let paid = Rules.paidTotal(b); const out = [];
+    [first, ...rest].forEach((x) => { const use = Math.min(Math.max(paid, 0), x.a); paid -= use; if (x.a - use > 0) out.push([x.l, x.a - use]); });
+    return out.length ? `<div class="stl-unpaid"><small class="muted">Yang belum dibayar:</small>${out.map(([l, v]) => `<div class="kv"><span>• ${esc(l)}</span><span>${rupiah(v)}</span></div>`).join('')}</div>` : '';
+  }
   function settleBox(m, b, o = {}) {
     const st = DB.settings(); const S = { extra: +o.extra || 0, discOpen: false, dtype: 'rp', mode: 'now', via: o.via || 'Tunai', proof: '' };
     const box = m.$(o.sel || '#stl'); const had = b.settleDisc ? +b.settleDisc.amount || 0 : 0;
@@ -580,6 +594,7 @@ Terima kasih atas kesabarannya.`;
         ${promo ? `<div class="kv"><span>${esc(DB.discLabel(b.discount))}</span><span>− ${rupiah(promo)}</span></div>` : ''}
         ${had ? `<div class="kv stl-disc"><span>Diskon pelunasan · ${esc(b.settleDisc.reason || '')}<small>diberikan ${esc(b.settleDisc.by || '')}</small></span><span>− ${rupiah(had)}</span></div>` : ''}
         <div class="kv"><span>Sudah dibayar (${full ? 'Lunas' : 'DP'}${Rules.paidTotal(b) > (b.dp || 0) ? ' & pembayaran lain' : ''})</span><span>− ${rupiah(Rules.paidTotal(b))}</span></div>
+        ${unpaidParts(b)}
         ${S.extra ? `<div class="kv"><span>${esc(o.extraLabel || 'Denda & biaya')}</span><span>+ ${rupiah(S.extra)}</span></div>` : ''}
         ${!had && sewaDue() > 0 ? (S.discOpen ? `<div class="stl-dbox"><div class="stl-drow"><div class="seg sm" data-sd="type"><button type="button" data-t="rp" class="${S.dtype === 'rp' ? 'active' : ''}">Rp</button><button type="button" data-t="pct" class="${S.dtype === 'pct' ? 'active' : ''}">%</button></div>
             <input class="input" data-sd="val" inputmode="numeric" ${S.dtype === 'pct' ? 'data-pct' : 'data-rp'} placeholder="${S.dtype === 'pct' ? 'Contoh: 10' : 'Contoh: 10000'}" value="${esc(S.dval || '')}"><button type="button" class="icon-btn" data-sd="x" title="Batalkan diskon"><i class="fa-solid fa-xmark"></i></button></div>

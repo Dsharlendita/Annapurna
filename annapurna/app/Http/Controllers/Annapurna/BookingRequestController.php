@@ -9,6 +9,7 @@ use App\Models\BookingExtension;
 use App\Models\Finance;
 use App\Models\Payment;
 use App\Models\Product;
+use App\Models\UserNotification;
 use App\Support\BookingRequests;
 use App\Support\OrderPresenter;
 use Illuminate\Http\JsonResponse;
@@ -90,6 +91,9 @@ class BookingRequestController extends Controller
 
                 return $this->done($b, 'Perpanjangan disimpan.');
             }
+
+            // Staf diberi tahu lewat lonceng notifikasi (panel juga membunyikan bel saat permintaan baru terdeteksi)
+            UserNotification::sendToStaff('Permintaan perpanjangan sewa', "{$b->customer_name} minta perpanjang {$b->nota_no} +{$q['days']} hari (s/d " . \Carbon\Carbon::parse($v['to_date'])->translatedFormat('j M Y') . ').', 'admin/permintaan');
 
             return $this->done($b, 'Permintaan perpanjangan terkirim ke admin.');
         });
@@ -175,6 +179,8 @@ class BookingRequestController extends Controller
 
                 return $this->done($b, 'Ganti barang disimpan.');
             }
+
+            UserNotification::sendToStaff('Permintaan ganti barang', "{$b->customer_name} minta ganti {$v['qty']}× {$from->name} ke {$to->name} ({$b->nota_no}).", 'admin/permintaan');
 
             return $this->done($b, 'Permintaan ganti barang terkirim ke admin.');
         });

@@ -962,6 +962,16 @@ Terima kasih atas kesabarannya.`;
     if (!('speechSynthesis' in window) || !idVoice) return false;
     try { const u = new SpeechSynthesisUtterance(text); u.lang = idVoice.lang || 'id-ID'; try { u.voice = idVoice; } catch (e) { /* lang id-ID sudah cukup */ } u.rate = 0.95; u.volume = 1; speechSynthesis.cancel(); speechSynthesis.speak(u); return true; } catch (e) { return false; }
   }
+  const REQ_LBL = { change: 'ganti barang', extend: 'perpanjangan sewa', refund: 'pengembalian DP' };
+  const reqKey = (r) => `${r.type}|${r.b.id}|${r.c ? r.c.id || r.c.at : r.x ? r.x.id || r.x.at : ''}`;
+  function reqAlert(list) {
+    const f = list[0], name = ((f.b.customer && f.b.customer.name) || 'customer').trim();
+    const text = list.length > 1 ? `Ada ${list.length} permintaan baru dari customer. Silakan cek menu Permintaan.` : `Permintaan ${REQ_LBL[f.type]} dari ${name}. Silakan cek menu Permintaan.`;
+    toast(list.length > 1 ? `${list.length} permintaan baru masuk (ganti barang / perpanjangan / refund)` : `Permintaan ${REQ_LBL[f.type]} masuk: ${NO(f.b)} · ${name}`);
+    if (document.hidden) { pulseNew += list.length; document.title = `(${pulseNew}) ${baseTitle()}`; }
+    if (!sndOn()) return;
+    const bell = chime(); if (idVoice) setTimeout(() => speak(text), bell ? 2300 : 0); if (!bell && !idVoice) sndBtnState();
+  }
   function orderAlert(items) {
     if (!sndOn() || !items.length) return { bell: false, voice: false };
     const bell = chime();
@@ -998,12 +1008,17 @@ Terima kasih atas kesabarannya.`;
       if (pulseSig === null) { pulseSig = sig; return; }   /* pertama kali: data halaman ini sudah dimuat Admin.init */
       if (sig === pulseSig || document.querySelector('.modal')) return;
       await ordersSync;                                    /* tunggu pemuatan awal bila masih berjalan */
-      const before = orderIds();
+      const before = orderIds(); const reqBefore = new Set(pendingRequests().map(reqKey));
       await syncOrders(true);
+      /* Lonceng ikut diperbarui (notifikasi permintaan / bukti bayar dari server) tanpa muat ulang halaman */
+      try { const a = await Api.get('api/akun/data', { redirectOn401: false }); if (a && a.ok && a.raw) DB.applyServer(a.raw); } catch (e) { /* abaikan */ }
       pulseSig = sig;
       refreshShell();
       const fresh = [...DB.staffBookings().filter((x) => !before.b.has(x.id)), ...DB.staffSales().filter((x) => !before.s.has(x.id)).map((x) => Object.assign({}, x, { _kind: 'sale' }))];
       orderAlert(fresh.filter((x) => x.channel !== 'offline'));
+      /* Permintaan baru dari customer (ganti barang / perpanjangan / refund): bel + suara + toast, seperti pesanan baru */
+      const freshReq = pendingRequests().filter((r) => !reqBefore.has(reqKey(r)));
+      if (freshReq.length && !fresh.length) reqAlert(freshReq);
       if (fresh.length) {
         const f = fresh[0];
         toast(`Pesanan baru masuk: ${NO(f)} · ${(f.customer && f.customer.name) || 'customer'}${fresh.length > 1 ? ` (+${fresh.length - 1} lainnya)` : ''}`);

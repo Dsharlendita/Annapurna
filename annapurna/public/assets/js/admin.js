@@ -1937,6 +1937,13 @@ Terima kasih atas kesabarannya.`;
   async function runBooking(act, id, done) {
     const b = DB.booking(id); if (!b) return;
     const fin = () => { refreshShell(); done && done(); };
+    /* Ada bukti transfer: jendela cek pembayaran yang sama dengan penjualan (bukti + nominal + rekening tujuan) */
+    if (act === 'verify' && b.status === 'menunggu_konfirmasi') {
+      const full = b.paymentOption === 'full';
+      const r = await checkSalePay(b, { rent: { amount: b.dp, label: full ? 'Harus dibayar (lunas)' : `DP ${DB.settings().dpPercent}% harus dibayar`, reject: (why) => BK.rejectProof(b, { reason: why }) } });
+      if (r === true) { if (await BK.verifyDP(b)) fin(); } else if (r === 'reject') fin();
+      return;
+    }
     if (act === 'verify') { const full = b.paymentOption === 'full'; if (await confirmBox({ title: `Konfirmasi ${NO(b)}?`, text: `${full ? `Pembayaran ${rupiah(b.dp)}` : `DP ${rupiah(b.dp)}`} dari ${b.customer.name} sudah masuk ke rekening toko.`, ok: 'Ya, konfirmasi' })) { if (await BK.verifyDP(b)) fin(); } }
     if (act === 'reject') { if (await BK.rejectProof(b)) fin(); }
     if (act === 'pickup') BK.pickup(b, fin);
@@ -2076,15 +2083,18 @@ Terima kasih atas kesabarannya.`;
     const acc = (DB.settings().banks || []).find((b) => String(b.bank || '').toLowerCase() === String(via).toLowerCase());
     return acc ? `<b>${esc(acc.bank)}</b> ${esc(acc.number || '')}${acc.holder ? `<br><small class="muted">a.n. ${esc(acc.holder)}</small>` : ''}` : esc('Transfer ' + via);
   }
-  function checkSalePay(s) {
+  /* Jendela cek bukti bayar: dipakai penjualan & verifikasi DP/pembayaran rental (o.rent).
+     o.rent: { amount, label, reject(why) → Promise<bool> } — tolak bukti rental lewat BK.rejectProof. */
+  function checkSalePay(s, o = {}) {
+    const R = o.rent; const pf = s.proof ? (R ? asset(s.proof) : s.proof) : '';
     return new Promise((resolve) => {
       let res = false;
       const m = modal({ guard: true, title: `Cek pembayaran · ${NO(s)}`, size: 'lg', body: `
         <div class="cp-grid">
-          <div class="cp-proof">${s.proof ? `<a href="${s.proof}" target="_blank" rel="noopener" title="Perbesar"><img src="${s.proof}" alt="Bukti transfer"></a>` : '<div class="cp-noimg"><i class="fa-regular fa-image"></i> Bukti belum terlihat di perangkat ini</div>'}</div>
+          <div class="cp-proof">${pf ? `<a href="${pf}" target="_blank" rel="noopener" title="Perbesar"><img src="${pf}" alt="Bukti transfer"></a>` : '<div class="cp-noimg"><i class="fa-regular fa-image"></i> Bukti belum terlihat di perangkat ini</div>'}</div>
           <div class="cp-info">
             <div class="kv"><span>Customer</span><strong>${esc(s.customer.name)}</strong></div>
-            <div class="kv"><span>Harus dibayar</span><strong class="cp-amt">${rupiah(s.total)}</strong></div>
+            <div class="kv"><span>${R ? esc(R.label) : 'Harus dibayar'}</span><strong class="cp-amt">${rupiah(R ? R.amount : s.total)}</strong></div>
             <div class="kv"><span>Ditransfer ke</span><span style="text-align:right">${payDest(s)}</span></div>
             <p class="muted" style="font-size:12.5px;margin-top:10px">Cocokkan nominal & rekening di bukti dengan mutasi rekening toko sebelum menekan <b>Pembayaran sesuai</b>.</p>
             <div class="field" id="cpRejBox" hidden><label>Alasan menolak</label><input class="input" id="cpRej" placeholder="Contoh: nominal kurang / bukti tidak terbaca"></div>
@@ -2096,6 +2106,7 @@ Terima kasih atas kesabarannya.`;
       m.$('#cpNo').addEventListener('click', async () => {
         const box = m.$('#cpRejBox'); if (box.hidden) { box.hidden = false; m.$('#cpRej').focus(); m.$('#cpNo').innerHTML = '<i class="fa-solid fa-xmark"></i> Ya, tolak bukti'; return; }
         const why = m.$('#cpRej').value.trim(); if (!why) { m.$('#cpRej').classList.add('err'); m.$('#cpRej').focus(); return; }
+        if (R) { const ok = await Api.busy(m.$('#cpNo'), () => R.reject(why), 'Menyimpan…'); if (ok) { res = 'reject'; m.close(); } return; }
         const sv = await Api.busy(m.$('#cpNo'), () => srvSale(s, 'tolak_bukti', { reason: why }), 'Menyimpan…'); if (!sv) return;
         s.paymentStatus = 'unpaid'; s.status = 'menunggu_pembayaran'; s.proof = null;
         log(s, `Bukti pembayaran ditolak: ${why}`, 'penjualan', `Menolak bukti pembayaran ${NO(s)}: ${why}`, chg('Status pembayaran', 'Sedang diverifikasi', 'Belum dibayar'));

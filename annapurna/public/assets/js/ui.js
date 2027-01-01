@@ -480,7 +480,8 @@
         <div id="qrAvail" class="avail-msg"></div>
         <div class="kv"><span>Tarif</span><span id="qrTier">-</span></div>
         <div class="kv total"><span>Estimasi total</span><span id="qrTotal">-</span></div>
-        <div class="kv hl"><span>DP ${DB.settings().dpPercent}% yang dibayar sekarang</span><span id="qrDp">-</span></div>
+        <div class="kv hl" id="qrDpRow"><span>DP ${DB.settings().dpPercent}% yang dibayar sekarang</span><span id="qrDp">-</span></div>
+        <p class="muted" id="qrFull" hidden style="font-size:13px;margin-top:6px"><i class="fa-solid fa-circle-info"></i> Ambil hari ini / besok (H-1): wajib dibayar lunas, tanpa DP.</p>
         ${isPkg && item.tektok ? `<p class="muted" style="font-size:12.5px;margin-top:8px"><i class="fa-solid fa-circle-info"></i> ${esc((DB.settings().tektokTerms || [])[0] || '')}</p>` : ''}`,
       foot: `<a class="btn btn-ghost" href="${url(isPkg ? 'paket' : 'produk?id=' + id)}">${isPkg ? 'Lihat isi paket' : 'Lihat detail'}</a><button class="btn btn-outline" id="qrCart"><i class="fa-solid fa-cart-plus"></i> Tambah ke keranjang</button><button class="btn btn-primary" id="qrNow">Sewa sekarang</button>`,
     });
@@ -523,6 +524,8 @@
       m.$('#qrTier').textContent = `${Rules.tierLabel(tiers, days)} · ${rupiah(unitTotal)} × ${qty}`;
       m.$('#qrTotal').textContent = rupiah(unitTotal * qty);
       m.$('#qrDp').textContent = rupiah(Math.round(unitTotal * qty * DB.settings().dpPercent / 100));
+      /* Ambil H-1 / hari H wajib lunas (sama dengan aturan checkout & server), jadi baris DP disembunyikan */
+      const full = D.diffDays(D.today(), s.value) < 2; m.$('#qrDpRow').hidden = full; m.$('#qrFull').hidden = !full;
       if (needSz.length && qty <= avail) { m.$('#qrAvail').className = 'avail-msg no'; m.$('#qrAvail').innerHTML = `<i class="fa-solid fa-ruler"></i> Pilih ukuran ${needSz.map((x) => esc(x.product.name.replace(/\s*\(.*\)/, ''))).join(' & ')} dulu.`; }
       m.$('#qrCart').disabled = m.$('#qrNow').disabled = !ok;
       return ok;

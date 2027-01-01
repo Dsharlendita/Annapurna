@@ -2233,7 +2233,7 @@ ${pay}
     const d = s.deliv || {}; const bl = Svc.bill(s); const live = !['selesai', 'dibatalkan'].includes(s.status); const rows = Svc.shipRows(s); const sh = Svc.shipMode(s) ? Svc.SHIP.STATUS[Svc.shipStatus(s)] : null;
     return `<div class="mini-sec"><h4>Diantar ke tempat ${sh ? `<span class="sv-b ${sh[1]}" style="margin-left:6px"><i class="fa-solid ${sh[2]}"></i> ${sh[0]}</span>` : ''}</h4><div class="svc-box">
       <div class="r"><i class="fa-solid fa-location-dot"></i><span>${esc(d.address || '-')}</span></div>
-      <div class="r"><i class="fa-brands fa-whatsapp"></i><span>${d.waAt ? `Customer menghubungi admin ${D.fmtDateTime(d.waAt)}` : 'Customer belum menghubungi admin via WhatsApp'}</span></div>
+      ${d.waAt ? `<div class="r"><i class="fa-brands fa-whatsapp"></i><span>Customer menghubungi admin ${D.fmtDateTime(d.waAt)}</span></div>` : bl.ongkirSet ? '' /* ongkir sudah disepakati: pengingat WhatsApp tidak relevan lagi */ : '<div class="r"><i class="fa-brands fa-whatsapp"></i><span>Customer belum menghubungi admin via WhatsApp</span></div>'}
       ${rows.length ? rows.map(([ic, l, v]) => `<div class="r"><i class="fa-solid ${ic}"></i><span><span class="muted">${esc(l)}:</span> <b>${esc(v)}</b></span></div>`).join('') : '<div class="r"><i class="fa-solid fa-truck-ramp-box"></i><span class="muted">Cara pengiriman (kurir toko / ekspedisi), pengantar, dan resi belum diatur.</span></div>'}
       <div class="svc-bill">
         <div class="kv"><span>Ongkir antar</span><span>${bl.ongkirSet ? rupiah(bl.ongkir) : '<b style="color:#9a6508">belum diinput</b>'}</span></div>
@@ -2399,7 +2399,10 @@ ${pay}
       ${saleSvcSection(s)}
       <div class="mini-sec" style="max-width:360px;margin-left:auto">
         <div class="kv"><span>Subtotal</span><span>${rupiah(s.subtotal)}</span></div>
-        <div class="kv total"><span>Total</span><span>${rupiah(s.total)}</span></div>
+        ${saleDeliv(s) ? (() => { const bl = Svc.bill(s); /* diantar: total belanja + ongkir = uang yang sebenarnya dibayar customer */
+          return `<div class="kv"><span>Total belanja</span><span>${rupiah(s.total)}</span></div><div class="kv"><span>Ongkir</span><span>${bl.ongkirSet ? rupiah(bl.ongkir) : 'menunggu admin'}</span></div>
+          <div class="kv total"><span>Total keseluruhan</span><span>${rupiah(s.total + (bl.ongkirSet ? bl.ongkir : 0))}${bl.ongkirSet ? '' : ' + ongkir'}</span></div>`; })()
+          : `<div class="kv total"><span>Total</span><span>${rupiah(s.total)}</span></div>`}
       </div>
       ${s.proof ? `<div class="mini-sec"><h4>Bukti pembayaran</h4><img class="proof-img" src="${asset(s.proof)}" alt="Bukti"></div>` : ''}
       <div class="mini-sec"><h4>Riwayat</h4><ul class="timeline">${(s.history || []).slice().reverse().map((h) => `<li>${esc(h.text)}<small>${D.fmtDateTime(h.at)}</small></li>`).join('')}</ul></div>`,

@@ -52,6 +52,7 @@
   else if (isLd && x.status === 'selesai' && sisa <= 0) { stamp = 'LUNAS'; stampColor = '#1f4d2f'; }
   else if (isRent && UI.billOf(x).late) { stamp = `TERLAMBAT ${UI.billOf(x).late} MALAM`; stampColor = '#b42318'; }
   else if (isRent && UI.billOf(x).dueToday) { stamp = 'JATUH TEMPO HARI INI'; stampColor = '#b7791f'; }
+  else if (sisa <= 0 && isRent && Ann.Svc.has(x) && Ann.Svc.bill(x).due > 0) { stamp = 'LAYANAN BELUM LUNAS'; stampColor = '#b7791f'; }   /* sewa lunas, jasa tenda / ongkir belum */
   else if (sisa <= 0) { stamp = 'LUNAS'; stampColor = '#1f4d2f'; }
   else if (paid > 0) { stamp = (isRent && window.Printer && Printer.extraUnpaid && Printer.extraUnpaid(x)) || (isRent && x.paymentOption === 'full' ? 'SEBAGIAN DIBAYAR' : 'DP DIBAYAR'); stampColor = '#b7791f'; }
   else if (!isLd && UI.pendingPay(x)) { stamp = 'MENUNGGU VERIFIKASI'; stampColor = '#2b5aa8'; }
@@ -148,7 +149,7 @@
     ${svcBill()}
     </div>
     ${(x.payments || []).length || (x.svc || []).length || (x.refunds || []).length ? `<h5 class="inv-hist-h" style="margin:22px 0 8px;font-size:12px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase">Riwayat pembayaran</h5>
-      ${[...(x.payments || []).map((p, n, all) => ({ at: p.at, t: payTitle(p, n, all), a: p.amount })), ...(x.svc || []).map((p) => ({ at: p.at, t: p.kind === 'pasang' ? 'Jasa tenda' : 'Ongkir', a: p.amount })),
+      ${[...(x.payments || []).map((p, n, all) => ({ at: p.at, t: payTitle(p, n, all), a: p.amount })), ...(x.svc || []).map((p) => ({ at: p.at, t: (p.kind === 'pasang' ? 'Jasa tenda' : 'Ongkir') + (p.via ? ' · ' + (window.Printer ? Printer.payVia(p) : p.via) : ''), a: p.amount })),
         /* Refund ikut tercatat: kapan, berapa, dan lewat apa (transfer / tunai) */
         ...(x.refunds || []).map((r) => ({ at: r.at, t: UI.refundTitle(r) + (UI.refundVia(r) ? ' · ' + UI.refundVia(r) : ''), a: -(+r.amount || 0), rf: true }))].sort((a, b) => String(a.at).localeCompare(String(b.at))).map((p) => `<div class="kv ${p.rf ? 'inv-refund' : ''}" style="border-bottom:1px dashed var(--line)"><span>${p.rf ? '<i class="fa-solid fa-rotate-left"></i> ' : ''}${D.fmtDateTime(p.at)} · ${esc(p.t)}</span><span>${p.a < 0 ? '− ' + rupiah(-p.a) : rupiah(p.a)}</span></div>`).join('')}` : ''}
     ${isRent ? `<div class="notice green" style="margin-top:22px"><i class="fa-solid fa-circle-info"></i><div><strong>Ketentuan singkat</strong><ul>${st.rentalTerms.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('')}<li>${esc(st.cancelPolicy[0])}</li></ul></div></div>` : ''}

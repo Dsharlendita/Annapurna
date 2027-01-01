@@ -128,9 +128,18 @@
     const e = E.ext > 0, c = E.chg > 0;
     return e && c ? 'TAMBAHAN BELUM LUNAS' : e ? 'PERPANJANGAN BELUM LUNAS' : c ? 'PENGGANTIAN BARANG BELUM LUNAS' : '';
   }
+  /* Biaya layanan sewa (jasa tenda + ongkir antar/jemput) yang ditagih terpisah dari sewa */
+  function svcBill(x) { const S = window.Ann.Svc; return S && S.has && S.has(x) ? S.bill(x) : { jasa: 0, ongkir: 0, ongkirSet: false, total: 0, paid: 0, due: 0 }; }
+  /* Huruf stempel dobel lebar: maks. W/2 karakter per baris. Stempel panjang (mis. "LAYANAN BELUM LUNAS") dipecah per kata,
+     tiap baris di tengah, supaya tidak terpotong di tengah kata / kurung. */
+  function stampBlock(d, stamp) {
+    if (!stamp) return; const max = Math.floor(d.W / 2); const full = `[ ${stamp} ]`; d.feed(1);
+    if (full.length <= max) d.center(full, { bold: true, size: 0x11 }); else wrap(stamp, max).forEach((l) => d.center(l, { bold: true, size: 0x11 }));
+    d.feed(1);
+  }
   function stampText(x, kind, T) {
     const s = payState(x, kind); T = Object.assign({ stampLunas: 'LUNAS', stampDp: 'DP', stampNone: 'BELUM BAYAR', stampVerifying: 'PEMBAYARAN BELUM DIVERIFIKASI', stampUnpaid: 'BELUM LUNAS' }, T || {});
-    if (kind === 'rent') return s === 'lunas' ? T.stampLunas : s === 'dp' ? (extraUnpaid(x) || T.stampDp) : s === 'verifying' ? T.stampVerifying : T.stampNone;
+    if (kind === 'rent') return s === 'lunas' ? (svcBill(x).due > 0 ? 'LAYANAN BELUM LUNAS' : T.stampLunas) : s === 'dp' ? (extraUnpaid(x) || T.stampDp) : s === 'verifying' ? T.stampVerifying : T.stampNone;
     if (kind === 'sale') return s === 'lunas' ? T.stampLunas : s === 'verifying' ? T.stampVerifying : T.stampUnpaid;
     if (kind === 'laundry') return s === 'lunas' ? T.stampLunas : T.stampUnpaid;
     return T.stampLunas;
@@ -249,12 +258,19 @@
        Selain itu pakai UI.actualMethod(x): bank/QRIS yang sungguh-sungguh dipakai customer saat bayar
        (bukan x.method, yang cuma placeholder generik dari saat booking dibuat). */
     const method = k.method || (window.UI && UI.actualMethod(x)) || x.method || '';
-    const pays = (x.payments || []).filter((p) => +p.amount);
-    const sisa = Math.max(0, x.total - paid);
+    const rentPays = (x.payments || []).filter((p) => +p.amount);
+    /* Layanan (jasa tenda / ongkir): masuk ke TOTAL & daftar pembayaran, supaya stempel di akhir berlaku untuk semuanya */
+    const SB = isRent ? svcBill(x) : { total: 0, paid: 0, due: 0 };
+    const svcPays = [];
+    if (isRent) (x.svc || []).forEach((v) => { const key = String(v.id || '').replace(/[PO]$/, '') || v.at; const o = svcPays.find((q) => q._k === key); if (o) o.amount += +v.amount || 0; else svcPays.push({ _k: key, _svc: true, at: v.at, amount: +v.amount || 0, via: v.via || 'Tunai' }); });
+    const pays = [...rentPays, ...svcPays.filter((p) => p.amount)];
+    const rentSisa = Math.max(0, x.total - paid);
+    const sisa = rentSisa + (isRent ? SB.due : 0);
+    const paidAll = paid + (isRent ? SB.paid : 0);
     const V = Object.assign(storeVars(st, T), {
       no_nota: window.NO ? window.NO(x) : (x.no || x.id || ''), tanggal: D.fmtDateTime(x.createdAt), kasir: k.by || ((DB.session() || {}).name || ''),
       nama: (x.customer || {}).name || '-', no_wa: (x.customer || {}).phone || (isRent ? '-' : ''), status_bayar: stamp, metode: method,
-      subtotal: rupiah(x.subtotal), total: rupiah(x.total), dibayar: rupiah(paid), sisa: rupiah(sisa), jumlah_barang: `${qty} pcs`,
+      subtotal: rupiah(x.subtotal), total: rupiah(x.total + (SB.total || 0)), dibayar: rupiah(paidAll), sisa: rupiah(sisa), jumlah_barang: `${qty} pcs`,
       tgl_sewa: isRent ? D.fmtRange(x.start, x.end) : '', lama: isRent ? x.days + ' malam' : '', tgl_kembali: isRent ? D.fmtDate(x.end) : '', jam_kembali: isRent ? String(st.returnTime || '22:00').replace(':', '.') : '',
       jenis_identitas: isRent ? (x.idType || '') : '', nama_identitas: isRent ? (x.idName || '') : '',
       catatan: x.notes || x.note || '', pesan_penutup: T.footer || '',
@@ -290,29 +306,31 @@
         if (x.discount) d.row(DB.discLabel(x.discount), '- ' + rupiah(x.discount.amount || x.discount.fixed || 0));
         if (x.settleDisc && +x.settleDisc.amount) d.row('Diskon pelunasan', '- ' + rupiah(x.settleDisc.amount));
         if (isRent && +x.fine) d.row('Denda', rupiah(x.fine));
-        d.hr('='); d.row('TOTAL', rupiah(x.total), { bold: true, tall: true }); d.hr('=');
+        if (SB.total > 0 || SB.paid > 0) {
+          d.row('Total sewa', rupiah(x.total), { bold: true }); d.hr(); section(d, 'LAYANAN TAMBAHAN');
+          if (SB.jasa) d.row('Jasa tenda', rupiah(SB.jasa));
+          if (SB.ongkirSet) d.row('Ongkir antar/jemput', rupiah(SB.ongkir));
+          d.hr('='); d.row('TOTAL', rupiah(x.total + SB.total), { bold: true, tall: true }); d.hr('=');
+        } else { d.hr('='); d.row('TOTAL', rupiah(x.total), { bold: true, tall: true }); d.hr('='); }
       },
       pembayaran: (d) => {
         section(d, 'PEMBAYARAN');
-        const lbl = payLabels(x, pays, isRent);
+        /* Ada layanan: pembayaran sewa diberi keterangan "Sewa" supaya tidak tertukar dengan pembayaran layanan */
+        const lbl = [...payLabels(x, rentPays, isRent).map((l) => (SB.total > 0 && l === 'Lunas' ? 'Sewa (lunas)' : l)), ...pays.slice(rentPays.length).map(() => 'Layanan tambahan')];
         if (pays.length > 1) {
           /* Tiap pembayaran: keterangan + metodenya sendiri (mis. "Lunas · BCA" lalu "Selisih ganti barang · Tunai"),
              bukan satu "Metode" untuk semua, karena customer bisa membayar tiap tahap dengan cara berbeda. */
           pays.forEach((p, n) => { d.row(lbl[n], payVia(p)); d.row(`  ${shortDT(p.at)}`, rupiah(p.amount)); });
         } else if (method) d.row('Metode', method);
-        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0].replace(/\s*\((.*)\)/, ' $1') + ')' : 'Dibayar'), rupiah(paid), { bold: true });
+        d.row(pays.length > 1 ? 'Total dibayar' : (isRent && pays[0] ? 'Dibayar (' + lbl[0].replace(/\s*\((.*)\)/, ' $1') + ')' : 'Dibayar'), rupiah(paidAll), { bold: true });
         /* Uang pas (kembalian Rp 0) → baris uang diterima & kembalian tidak dicetak; hanya muncul bila ada kembalian */
         if (k.method === 'Tunai' && (k.received || 0) > paid) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
         /* Sudah lunas → baris sisa bayar tidak dicetak (revisi kasir: tidak perlu "Sisa bayar Rp 0") */
-        if (sisa > 0) d.row(isRent && !extraUnpaid(x) ? 'SISA BAYAR SAAT AMBIL' : 'SISA BAYAR', rupiah(sisa), { bold: true });
+        if (sisa > 0) d.row(isRent && rentSisa > 0 && !extraUnpaid(x) ? 'SISA BAYAR SAAT AMBIL' : rentSisa > 0 ? 'SISA BAYAR' : 'SISA LAYANAN', rupiah(sisa), { bold: true });
       },
-      stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
-      layanan: (d) => {
-        if (!(x.svc || []).length) return;
-        d.hr(); section(d, 'LAYANAN TAMBAHAN');
-        x.svc.forEach((v) => d.row(v.kind === 'pasang' ? 'Jasa tenda' + (v.note ? ' (' + v.note + ')' : '') : 'Ongkir antar/jemput', rupiah(v.amount)));
-        d.row('Layanan dibayar', rupiah(x.svc.reduce((a, v) => a + (+v.amount || 0), 0)), { bold: true });
-      },
+      stempel: (d) => stampBlock(d, stamp),
+      /* Layanan tambahan kini dicetak di {rincian} (sebelum TOTAL) & {pembayaran}; kode {layanan} di template lama dibiarkan kosong */
+      layanan: () => {},
       ketentuan: (d) => terms(d, 'KETENTUAN SEWA', isRent ? (st.rentalTerms || []) : []),
       tanda_tangan: (d) => signBox(d, isRent ? 'Penyewa' : 'Pembeli', 'Petugas'),
     };
@@ -362,7 +380,7 @@
         if (k.method === 'Tunai' && k.received && k.received > paid) d.row('Uang diterima', rupiah(k.received)).row('Kembalian', rupiah(k.change || 0));
         if (sisa > 0) d.row('SISA BAYAR', rupiah(sisa), { bold: true });
       },
-      stempel: (d) => { if (stamp) d.feed(1).center(`[ ${stamp} ]`, { bold: true, size: 0x11 }).feed(1); },
+      stempel: (d) => stampBlock(d, stamp),
       layanan: () => {},
       ketentuan: (d) => terms(d, 'KETENTUAN', ldTerms),
       tanda_tangan: (d) => signBox(d, o.pickedAt ? D.fmtDate(o.pickedAt) : 'Tgl ambil', 'Paraf pelanggan'),
